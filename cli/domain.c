@@ -15,6 +15,15 @@ static int fail(datalog_cli_error_t *error, const char *message, size_t index,
     return -1;
 }
 
+static int capacity_fail(datalog_cli_error_t *error, const char *message,
+                         size_t index, int indexed, maelys_datalog_limit_t kind,
+                         uint64_t observed, size_t limit) {
+    error->limit_kind = kind;
+    error->observed = observed;
+    error->limit = limit;
+    return fail(error, message, index, indexed);
+}
+
 static int keys(const maelys_json_document_t *doc, maelys_json_value_t object,
                 const char *const *allowed, datalog_cli_error_t *error) {
     size_t count = 0;
@@ -109,9 +118,12 @@ int datalog_cli_domain_read(const char *path, datalog_cli_domain_t *out,
         return fail(error, "cannot read engine limits", 0, 0);
     }
     if (maelys_json_object_get(doc, root, "predicates", &node) != MAELYS_JSON_OK ||
-        maelys_json_array_size(doc, node, &out->declaration.predicate_count) != MAELYS_JSON_OK ||
-        out->declaration.predicate_count > max_predicates)
-        return fail(error, "invalid predicate array or capacity", 0, 0);
+        maelys_json_array_size(doc, node, &out->declaration.predicate_count) != MAELYS_JSON_OK)
+        return fail(error, "invalid predicate array", 0, 0);
+    if (out->declaration.predicate_count > max_predicates)
+        return capacity_fail(error, "too many domain predicates", 0, 0,
+                             MAELYS_DATALOG_LIMIT_MAX_PREDICATES,
+                             out->declaration.predicate_count, max_predicates);
     out->predicates = calloc(out->declaration.predicate_count + 1u,
                              sizeof(*out->predicates));
     if (!out->predicates) {
@@ -175,9 +187,12 @@ int datalog_cli_domain_read(const char *path, datalog_cli_domain_t *out,
                 return fail(error, "duplicate predicate", i, 1);
     }
     if (maelys_json_object_get(doc, root, "atoms", &node) != MAELYS_JSON_OK ||
-        maelys_json_array_size(doc, node, &out->declaration.atom_count) != MAELYS_JSON_OK ||
-        out->declaration.atom_count > max_atoms)
-        return fail(error, "invalid atom array or capacity", 0, 0);
+        maelys_json_array_size(doc, node, &out->declaration.atom_count) != MAELYS_JSON_OK)
+        return fail(error, "invalid atom array", 0, 0);
+    if (out->declaration.atom_count > max_atoms)
+        return capacity_fail(error, "too many domain atoms", 0, 0,
+                             MAELYS_DATALOG_LIMIT_MAX_POLICY_ATOMS,
+                             out->declaration.atom_count, max_atoms);
     out->atoms = calloc(out->declaration.atom_count + 1u, sizeof(*out->atoms));
     if (!out->atoms) {
         error->internal_error = 1;
@@ -189,8 +204,12 @@ int datalog_cli_domain_read(const char *path, datalog_cli_domain_t *out,
         maelys_json_view_t atom;
         if (maelys_json_array_get(doc, node, i, &item) != MAELYS_JSON_OK ||
             maelys_json_value_string(doc, item, &atom) != MAELYS_JSON_OK ||
-            atom.size == 0 || atom.size > max_atom_bytes)
+            atom.size == 0)
             return fail(error, "invalid atom", i, 1);
+        if (atom.size > max_atom_bytes)
+            return capacity_fail(error, "domain atom exceeds the byte limit", i, 1,
+                                 MAELYS_DATALOG_LIMIT_MAX_POLICY_ATOM_BYTES,
+                                 atom.size, max_atom_bytes);
         out->atoms[i] = atom.data;
         for (size_t j = 0; j < i; ++j)
             if (strcmp(out->atoms[j], atom.data) == 0)

@@ -58,14 +58,14 @@ static void diagnostic_json(maelys_cli_json_writer_t *,
 static const char *human_translation(const maelys_cli_context_t *, const char *);
 
 static void capacity_text(const maelys_cli_context_t *context, char *buffer, size_t capacity,
-                          maelys_datalog_limit_t kind, size_t observed, size_t limit) {
+                          maelys_datalog_limit_t kind, uint64_t observed, size_t limit) {
     const char *name = kind ? maelys_datalog_limit_name(kind) : NULL;
     if (name)
         (void)snprintf(buffer, capacity, human_translation(context,
-            " [%s: observed %zu, limit %zu]"), name, observed, limit);
+            " [%s: observed %llu, limit %zu]"), name, (unsigned long long)observed, limit);
     else
         (void)snprintf(buffer, capacity, human_translation(context,
-            " [limit %u: observed %zu, maximum %zu]"), (unsigned)kind, observed, limit);
+            " [limit %u: observed %llu, maximum %zu]"), (unsigned)kind, (unsigned long long)observed, limit);
 }
 
 static void reader_capacity_json(maelys_cli_json_writer_t *json, const datalog_cli_error_t *reader) {
@@ -292,9 +292,11 @@ static int verdict(maelys_cli_context_t *context, const char *code,
                            diagnostic->line, diagnostic->column);
         else
             (void)snprintf(location, sizeof location, "%s: ", path);
-        for (char *c = location; *c; ++c)
-            if ((unsigned char)*c < 32u || (unsigned char)*c == 127u) *c = '?';
     }
+    char element[80] = "";
+    if (error && error->has_index)
+        (void)snprintf(element, sizeof element, human_translation(context,
+            " [element %zu]"), error->index);
     char capacity[160] = "";
     if (diagnostic && (diagnostic->present & MAELYS_DATALOG_DIAGNOSTIC_CAPACITY))
         capacity_text(context, capacity, sizeof capacity, diagnostic->limit_kind,
@@ -303,10 +305,15 @@ static int verdict(maelys_cli_context_t *context, const char *code,
         capacity_text(context, capacity, sizeof capacity, error->limit_kind,
                       error->observed, error->limit);
     char human[2u * MAELYS_CLI_MAX_ERROR_MESSAGE];
-    (void)snprintf(human, sizeof human, "%s[%s] %s%s%s%s", location, tag,
-        human_translation(context, message), capacity,
-        hint ? human_translation(context, "\nHint: ") : "",
-        hint ? human_translation(context, hint) : "");
+    (void)snprintf(human, sizeof human, "%s[%s] %s%s%s", location, tag,
+        human_translation(context, message), element, capacity);
+    for (char *c = human; *c; ++c)
+        if ((unsigned char)*c < 32u || (unsigned char)*c == 127u) *c = '?';
+    if (hint) {
+        size_t used = strlen(human);
+        (void)snprintf(human + used, sizeof human - used, "%s%s",
+            human_translation(context, "\nHint: "), human_translation(context, hint));
+    }
     maelys_cli_json_writer_t json;
     maelys_cli_json_writer_init(&json);
     (void)maelys_cli_json_begin_object(&json);
@@ -347,6 +354,7 @@ static int domains_load(maelys_cli_context_t *context, state_t *state,
     for (size_t i = 0; i < count; ++i) {
         const char *path = maelys_cli_option_at(context, "domain", i);
         if (datalog_cli_domain_read(path, &state->domains[i], error) != 0) {
+            error->path = path;
             if (checking && !error->parse_error && !error->io_error &&
                 !error->internal_error) return -2;
             (void)detailed_failure(context, error->not_found ? MAELYS_CLI_CODE_NOT_FOUND
@@ -516,14 +524,17 @@ static int command_check(maelys_cli_context_t *context) {
     maelys_datalog_diagnostic_t diagnostic = MAELYS_DATALOG_DIAGNOSTIC_INIT;
     int rc = domains_load(context, &state, 1, &error);
     if (rc == -2) {
-        int result = verdict(context, "DOMAIN_INVALID", error.message, &error, NULL, NULL);
+        int result = verdict(context, "DOMAIN_INVALID", error.message, &error, NULL, error.path);
         cleanup(&state); return result;
     }
     if (rc != 0) { cleanup(&state); return 1; }
     rc = policy_load(context, &state, 1, &diagnostic);
     if (rc == -2) {
+        const char *path = maelys_cli_operand(context, 0u);
+        if (!path && strcmp(diagnostic.file, "<manifest-buffer>") == 0)
+            path = maelys_cli_option(context, "manifest");
         int result = verdict(context, "POLICY_INVALID", diagnostic.message,
-                             NULL, &diagnostic, maelys_cli_operand(context, 0u));
+                             NULL, &diagnostic, path);
         cleanup(&state); return result;
     }
     if (rc != 0) { cleanup(&state); return 1; }

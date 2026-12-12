@@ -793,6 +793,13 @@ def course_diagnostics():
         assert "[DOMAIN_INVALID]" in output and "invalid-role" in output
         assert declarations["predicates"][0]["name"] in output
 
+        declarations = json.loads(domain.read_text())
+        declarations["atoms"] = [f"atom{i}" for i in range(3000)]
+        invalid_domain.write_text(json.dumps(declarations))
+        diagnostic = run("check", "--domain", invalid_domain, policy, exit_code=2)["diagnostics"][0]
+        assert diagnostic["observedCount"] == len(declarations["atoms"])
+        assert "MAX_POLICY_ATOMS" in text("check", "--domain", invalid_domain, policy, exit_code=2)
+
         manifest = json.loads((FIXTURE / "examples.manifest.json").read_text())
         manifest["policies"] = manifest["policies"][:1]
         manifest["policies"][0]["file"] = "missing.dl"
