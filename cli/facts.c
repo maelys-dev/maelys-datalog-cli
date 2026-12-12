@@ -8,6 +8,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct datalog_cli_fact_source {
+    struct datalog_cli_fact_source *next;
+    char *text;
+} datalog_cli_fact_source_t;
+
+#define CLI_FACT_TEXT_LIMIT (16u * 1024u * 1024u)
+
 typedef struct {
     char *base, *at;
     size_t line, column;
@@ -210,7 +217,7 @@ int datalog_cli_term_parse(char *text, maelys_datalog_value_t *out) {
     return *s.at == 0 ? 0 : -1;
 }
 
-static int read_file(const char *path, char **out, datalog_cli_error_t *error) {
+static int read_file(const char *path, datalog_cli_facts_t *out, datalog_cli_error_t *error) {
     FILE *file = fopen(path, "rb");
     if (!file) {
         error->not_found = errno == ENOENT || errno == ENOTDIR;
@@ -220,8 +227,8 @@ static int read_file(const char *path, char **out, datalog_cli_error_t *error) {
         (void)snprintf(error->message, sizeof(error->message), error->message_template, path);
         return -1;
     }
-    const size_t limit = 16u * 1024u * 1024u;
-    size_t size = 0, capacity = 4096;
+    const size_t limit = CLI_FACT_TEXT_LIMIT - out->source_bytes;
+    size_t size = 0, capacity = limit < 4096u ? limit : 4096u;
     char *buffer = malloc(capacity + 1u);
     if (!buffer) {
         error->internal_error = 1;
@@ -236,12 +243,12 @@ static int read_file(const char *path, char **out, datalog_cli_error_t *error) {
                     error->io_error = ferror(file) != 0;
                     (void)snprintf(error->message, sizeof(error->message),
                                    error->io_error ? "cannot read facts: %s" :
-                                                     "facts file exceeds 16 MiB", path);
+                                                     "input facts text exceeds 16 MiB in total", path);
                     free(buffer); fclose(file); return -1;
                 }
                 break;
             }
-            capacity *= 2u;
+            capacity = capacity > limit / 2u ? limit : capacity * 2u;
             char *grown = realloc(buffer, capacity + 1u);
             if (!grown) {
                 error->internal_error = 1;
@@ -273,37 +280,52 @@ static int read_file(const char *path, char **out, datalog_cli_error_t *error) {
                        "invalid UTF-8 in facts file");
         free(buffer); return -1;
     }
+    if (size == 0) {
+        free(buffer);
+        return 1;
+    }
     buffer[size] = 0;
-    *out = buffer;
+    datalog_cli_fact_source_t *source = malloc(sizeof *source);
+    if (!source) {
+        error->internal_error = 1;
+        (void)snprintf(error->message, sizeof(error->message), "out of memory");
+        free(buffer);
+        return -1;
+    }
+    source->text = buffer;
+    source->next = out->sources;
+    out->sources = source;
+    out->source_bytes += size;
     return 0;
 }
 
 int datalog_cli_facts_read(const char *path, const datalog_cli_domain_t *domain,
                            datalog_cli_facts_t *out, datalog_cli_error_t *error) {
-    memset(out, 0, sizeof(*out));
     memset(error, 0, sizeof(*error));
-    if (read_file(path, &out->source, error) != 0) return -1;
-    size_t capacity;
-    if (maelys_datalog_limit_get(MAELYS_DATALOG_LIMIT_MAX_EDB_FACTS,
-                                &capacity) != MAELYS_DATALOG_STATUS_OK) {
-        error->internal_error = 1;
-        (void)snprintf(error->message, sizeof(error->message),
-                       "cannot read EDB fact limit");
-        return -1;
-    }
-    out->facts = calloc(capacity + 1u, sizeof(*out->facts));
+    int read_status = read_file(path, out, error);
+    if (read_status != 0) return read_status > 0 ? 0 : -1;
     if (!out->facts) {
-        error->internal_error = 1;
-        (void)snprintf(error->message, sizeof(error->message), "out of memory");
-        return -1;
+        if (maelys_datalog_limit_get(MAELYS_DATALOG_LIMIT_MAX_EDB_FACTS,
+                                    &out->capacity) != MAELYS_DATALOG_STATUS_OK) {
+            error->internal_error = 1;
+            (void)snprintf(error->message, sizeof(error->message),
+                           "cannot read EDB fact limit");
+            return -1;
+        }
+        out->facts = calloc(out->capacity + 1u, sizeof(*out->facts));
+        if (!out->facts) {
+            error->internal_error = 1;
+            (void)snprintf(error->message, sizeof(error->message), "out of memory");
+            return -1;
+        }
     }
-    scanner_t s = {out->source, out->source, 1, 1};
+    scanner_t s = {out->sources->text, out->sources->text, 1, 1};
     for (;;) {
         if (space(&s, error, out->count) != 0) return -1;
         if (!*s.at) break;
-        if (out->count == capacity) {
+        if (out->count == out->capacity) {
             error->limit_kind = MAELYS_DATALOG_LIMIT_MAX_EDB_FACTS;
-            error->limit = capacity;
+            error->limit = out->capacity;
             error->observed = out->count + 1u;
             return fail(error, &s, out->count, "too many facts");
         }
@@ -348,6 +370,11 @@ int datalog_cli_facts_read(const char *path, const datalog_cli_domain_t *domain,
 
 void datalog_cli_facts_free(datalog_cli_facts_t *facts) {
     free(facts->facts);
-    free(facts->source);
+    while (facts->sources) {
+        datalog_cli_fact_source_t *source = facts->sources;
+        facts->sources = source->next;
+        free(source->text);
+        free(source);
+    }
     memset(facts, 0, sizeof(*facts));
 }

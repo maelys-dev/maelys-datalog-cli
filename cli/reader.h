@@ -37,9 +37,9 @@ const maelys_datalog_predicate_t *datalog_cli_predicate(
     const datalog_cli_domain_t *domain, const char *name);
 
 typedef struct {
-    char *source;
+    struct datalog_cli_fact_source *sources;
     maelys_datalog_fact_t *facts;
-    size_t count;
+    size_t count, capacity, source_bytes;
 } datalog_cli_facts_t;
 int datalog_cli_facts_read(const char *path, const datalog_cli_domain_t *domain,
                            datalog_cli_facts_t *out, datalog_cli_error_t *error);
