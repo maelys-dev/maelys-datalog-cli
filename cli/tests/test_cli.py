@@ -753,7 +753,82 @@ def structured_cases():
         assert "Use --raw for the original document" in " ".join(text("help", "explain").split())
 
 
+def course_diagnostics():
+    for command in ("check", "solve", "queries", "explain", "inspect", "fingerprint"):
+        output = " ".join(text("help", command).split())
+        assert "stderr" in output and "2>&1" in output
+    assert "ok: true, valid: false" in " ".join(text("help", "check").split())
+    with tempfile.TemporaryDirectory() as directory:
+        domain = FIXTURE / "rbac.domain.json"
+        policy = temporary_file(directory, "invalid.dl", "can_deliver(U) :- request(V, R).")
+        args = ("--domain", domain, policy)
+        report = run("check", *args, exit_code=2)["diagnostics"][0]
+        assert report["file"] == str(policy)
+        output = text("check", *args, exit_code=2)
+        assert report["code"] in output
+        assert f"{policy}:{report['line']}:{report['column']}" in output
+        assert report["hint"] in output
+        assert "Hint:" in output
+
+        many = temporary_file(directory, "many.dl", 'right("Leela", "billing:read").\n' * 3000)
+        args = ("--domain", domain, many)
+        report = run("check", *args, exit_code=2)["diagnostics"][0]
+        assert report["observedCount"] == report["limit"] + 1
+        output = text("check", *args, exit_code=2)
+        assert str(report["observedCount"]) in output
+        assert str(report["limit"]) in output
+
+        facts = temporary_file(directory, "large.dl", 'request("Leela", "billing:read").\n' * 100000)
+        output = text("solve", "--domain", domain, "--facts", facts,
+                      FIXTURE / "rbac.dl", exit_code=1)
+        assert "max_edb_facts" in output.lower() and "observed" in output and "limit" in output
+        error = run("solve", "--domain", domain, "--facts", facts,
+                    FIXTURE / "rbac.dl", exit_code=1)["x-datalog"]
+        assert error["observedCount"] == error["limit"] + 1
+
+        declarations = json.loads(domain.read_text())
+        declarations["predicates"][0]["role"] = "invalid-role"
+        invalid_domain = temporary_file(directory, "invalid.json", json.dumps(declarations))
+        output = text("check", "--domain", invalid_domain, policy, exit_code=2)
+        assert "[DOMAIN_INVALID]" in output and "invalid-role" in output
+        assert declarations["predicates"][0]["name"] in output
+
+        manifest = json.loads((FIXTURE / "examples.manifest.json").read_text())
+        manifest["policies"] = manifest["policies"][:1]
+        manifest["policies"][0]["file"] = "missing.dl"
+        path = temporary_file(directory, "manifest.json", json.dumps(manifest))
+        output = text("check", "--domain", domain, "--manifest", path, exit_code=1)
+        assert str(path.parent / "missing.dl") in output
+        assert "relative to the manifest" in output
+
+        (path.parent / "rbac.dl").write_bytes((FIXTURE / "rbac.dl").read_bytes())
+        manifest["policies"][0]["file"] = "rbac.dl"
+        manifest["policies"][0]["sha256"] = "0" * 64
+        path.write_text(json.dumps(manifest))
+        args = ("--domain", domain, "--manifest", path)
+        report = run("check", *args, exit_code=2)["diagnostics"][0]
+        output = text("check", *args, exit_code=2)
+        assert report["code"] in output and report["hint"] in output
+
+        manifest["policies"][0]["sha256"] = hashlib.sha256((path.parent / "rbac.dl").read_bytes()).hexdigest()
+        manifest["policies"][0]["mode"] = "test_only"
+        path.write_text(json.dumps(manifest))
+        report = run("check", *args, exit_code=2)["diagnostics"][0]
+        output = text("check", *args, exit_code=2)
+        assert "test-only policy rejected" in output
+        assert report["code"] in output and report["hint"] in output
+
+        typed = FIXTURE / "typed.domain.json"
+        invalid_solve = temporary_file(directory, "solve.dl", 'seen(X) :- input(X), X > 1.')
+        inputs = temporary_file(directory, "solve-facts.dl", 'input("text").')
+        args = ("--domain", typed, "--facts", inputs, invalid_solve)
+        error = run("solve", *args, exit_code=1)
+        assert error["code"] == "VALIDATION_FAILED"
+        assert "solve_comparison_type_error" in text("solve", *args, exit_code=1)
+
+
 if __name__ == "__main__":
+    course_diagnostics()
     basic()
     inspection()
     structured_explanations()

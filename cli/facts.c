@@ -301,8 +301,12 @@ int datalog_cli_facts_read(const char *path, const datalog_cli_domain_t *domain,
     for (;;) {
         if (space(&s, error, out->count) != 0) return -1;
         if (!*s.at) break;
-        if (out->count == capacity)
+        if (out->count == capacity) {
+            error->limit_kind = MAELYS_DATALOG_LIMIT_MAX_EDB_FACTS;
+            error->limit = capacity;
+            error->observed = out->count + 1u;
             return fail(error, &s, out->count, "too many facts");
+        }
         maelys_datalog_fact_t *fact = &out->facts[out->count];
         char *name;
         if (identifier(&s, &name) != 0)

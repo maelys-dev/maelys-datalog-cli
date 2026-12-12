@@ -7,6 +7,10 @@ All notable changes to `maelys-datalog-cli` are documented here.
 - Show observed aggregate values, confirmed absences, exploration limits and
   diagnostic depth in English and French explanations. Omit anonymous
   bindings in text and include retained variable names in structured JSON.
+- Show diagnostic codes, available locations, hints and capacity counts in
+  check reports, and report the requested source filename for inline policies.
+- Name the resolved path of a missing manifest policy and print engine
+  diagnostic codes for solve failures. Document report and error streams.
 
 ## 0.6.0 — 2026-10-27
 

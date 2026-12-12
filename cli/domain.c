@@ -127,12 +127,29 @@ int datalog_cli_domain_read(const char *path, datalog_cli_domain_t *out,
             keys(doc, item, predicate_keys, error) != 0) {
             error->index = i; error->has_index = 1; return -1;
         }
+        error->index = i;
+        error->has_index = 1;
         if (string_member(doc, item, "name", 63u, &out->predicates[i].name,
-                          error) != 0 ||
-            string_member(doc, item, "role", 32u, &role, error) != 0 ||
-            maelys_json_object_get_u64(doc, item, "arity", &arity) != MAELYS_JSON_OK ||
-            arity > max_arity || arity > MAELYS_DATALOG_PUBLIC_MAX_TERMS)
-            return fail(error, "invalid predicate name, role or arity", i, 1);
+                          error) != 0) return -1;
+        const char *predicate = out->predicates[i].name;
+        if (string_member(doc, item, "role", 32u, &role, error) != 0) {
+            (void)snprintf(error->message, sizeof error->message,
+                           "predicate %s needs a nonempty role of at most 32 bytes", predicate);
+            return -1;
+        }
+        if (maelys_json_object_get_u64(doc, item, "arity", &arity) != MAELYS_JSON_OK) {
+            (void)snprintf(error->message, sizeof error->message,
+                           "predicate %s needs a nonnegative integer arity", predicate);
+            return -1;
+        }
+        if (arity > max_arity) {
+            error->limit_kind = MAELYS_DATALOG_LIMIT_MAX_ARITY;
+            error->observed = arity;
+            error->limit = max_arity;
+            (void)snprintf(error->message, sizeof error->message,
+                           "arity of predicate %s exceeds the engine limit", predicate);
+            return -1;
+        }
         out->predicates[i].arity = (size_t)arity;
         if (strcmp(role, "edb") == 0)
             out->predicates[i].flags = MAELYS_DATALOG_PREDICATE_EDB;
@@ -140,8 +157,13 @@ int datalog_cli_domain_read(const char *path, datalog_cli_domain_t *out,
             out->predicates[i].flags = MAELYS_DATALOG_PREDICATE_IDB;
         else if (strcmp(role, "policy_fact") == 0)
             out->predicates[i].flags = MAELYS_DATALOG_PREDICATE_POLICY_FACT;
-        else return fail(error, "unknown predicate role", i, 1);
+        else {
+            (void)snprintf(error->message, sizeof error->message,
+                           "unknown role \"%s\" for predicate %s", role, predicate);
+            return -1;
+        }
         maelys_json_value_t query;
+        error->has_index = 0;
         if (maelys_json_object_get(doc, item, "query", &query) == MAELYS_JSON_OK) {
             int enabled;
             if (maelys_json_value_boolean(doc, query, &enabled) != MAELYS_JSON_OK)

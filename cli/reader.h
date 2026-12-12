@@ -19,6 +19,8 @@ typedef struct {
     int json_error_code;
     const char *message_template; /* Literal template for human diagnostics. */
     size_t index, line, column;
+    maelys_datalog_limit_t limit_kind;
+    size_t observed, limit;
     int has_index;
     int parse_error;
     int io_error;
