@@ -267,6 +267,9 @@
             "kind": {
               "const": "variable"
             },
+            "name": {
+              "type": "string"
+            },
             "value": {
               "type": "integer",
               "minimum": 0
@@ -557,6 +560,9 @@
               "variable": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "name": {
+                "type": "string"
               },
               "value": {
                 "$ref": "#/$defs/term"

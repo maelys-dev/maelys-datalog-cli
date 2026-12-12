@@ -1,8 +1,9 @@
 The fact is not derived: can_deliver("Mallory").
 
 Rule 1 cannot derive allow("Mallory", "billing:read").
+  Diagnostic depth: 1.
   With User = "Mallory".
-  No matching fact for right("Mallory", ?26).
+  No matching fact for right("Mallory", _).
 
 Rule 2 cannot derive can_deliver("Mallory").
   With User = "Mallory".

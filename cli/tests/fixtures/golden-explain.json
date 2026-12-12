@@ -64,6 +64,7 @@
         "bindings": [
           {
             "variable": 17,
+            "name": "R",
             "value": {
               "kind": "symbol",
               "value": "billing:read"
@@ -71,6 +72,7 @@
           },
           {
             "variable": 20,
+            "name": "U",
             "value": {
               "kind": "symbol",
               "value": "Mallory"
@@ -111,6 +113,7 @@
         "bindings": [
           {
             "variable": 20,
+            "name": "U",
             "value": {
               "kind": "symbol",
               "value": "Mallory"
