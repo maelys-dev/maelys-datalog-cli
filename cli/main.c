@@ -53,7 +53,27 @@ static void cleanup(state_t *state) {
     memset(state, 0, sizeof(*state));
 }
 
-static void diagnostic_json(maelys_cli_json_writer_t *, const maelys_datalog_diagnostic_t *);
+static void diagnostic_json(maelys_cli_json_writer_t *,
+                            const maelys_datalog_diagnostic_t *, const char *);
+static const char *human_translation(const maelys_cli_context_t *, const char *);
+
+static void capacity_text(const maelys_cli_context_t *context, char *buffer, size_t capacity,
+                          maelys_datalog_limit_t kind, uint64_t observed, size_t limit) {
+    const char *name = kind ? maelys_datalog_limit_name(kind) : NULL;
+    if (name)
+        (void)snprintf(buffer, capacity, human_translation(context,
+            " [%s: observed %llu, limit %zu]"), name, (unsigned long long)observed, limit);
+    else
+        (void)snprintf(buffer, capacity, human_translation(context,
+            " [limit %u: observed %llu, maximum %zu]"), (unsigned)kind, (unsigned long long)observed, limit);
+}
+
+static void reader_capacity_json(maelys_cli_json_writer_t *json, const datalog_cli_error_t *reader) {
+    if (!reader || !reader->limit_kind) return;
+    (void)maelys_cli_json_key_unsigned(json, "limitKind", reader->limit_kind);
+    (void)maelys_cli_json_key_unsigned(json, "observedCount", reader->observed);
+    (void)maelys_cli_json_key_unsigned(json, "limit", reader->limit);
+}
 
 /* Keep machine detail independent of the human sentence. All strings pass
  * through the JSON writer; an absent location is omitted, never guessed. */
@@ -72,6 +92,27 @@ static int detailed_failure(maelys_cli_context_t *context, const char *code,
     else
         maelys_cli_error_set(&error, code,
             diagnostic && diagnostic->hint[0] ? diagnostic->hint : NULL, "%s", message);
+    if (context->invocation->format == MAELYS_CLI_FORMAT_TEXT) {
+        char capacity[160] = "";
+        if (diagnostic && (diagnostic->present & MAELYS_DATALOG_DIAGNOSTIC_CAPACITY))
+            capacity_text(context, capacity, sizeof capacity, diagnostic->limit_kind,
+                          diagnostic->observed_count, diagnostic->limit);
+        if (reader && reader->limit_kind)
+            capacity_text(context, capacity, sizeof capacity,
+                          reader->limit_kind, reader->observed, reader->limit);
+        if (diagnostic && diagnostic->code == MAELYS_DATALOG_DIAG_MANIFEST_POLICY_NOT_FOUND && path)
+            maelys_cli_error_set(&error, code,
+                "Manifest file entries are relative to the manifest directory.",
+                "policy file not found: %s", path);
+        else if (diagnostic && strcmp(diagnostic->phase, "solve") == 0) {
+            const char *cause_name = maelys_datalog_diag_code_name(diagnostic->code);
+            maelys_cli_error_set(&error, code, diagnostic->hint[0] ? diagnostic->hint : NULL,
+                "[%s] %s%s", cause_name, human_translation(context, message), capacity);
+        } else if (capacity[0])
+            maelys_cli_error_set(&error, code,
+                diagnostic && diagnostic->hint[0] ? diagnostic->hint : NULL,
+                "%s%s", human_translation(context, message), capacity);
+    }
     maelys_cli_json_writer_t issues, extensions;
     maelys_cli_json_writer_init(&issues);
     maelys_cli_json_writer_init(&extensions);
@@ -90,9 +131,10 @@ static int detailed_failure(maelys_cli_context_t *context, const char *code,
         if (reader->line) (void)maelys_cli_json_key_unsigned(&extensions, "line", reader->line);
         if (reader->column) (void)maelys_cli_json_key_unsigned(&extensions, "column", reader->column);
     }
+    reader_capacity_json(&extensions, reader);
     if (diagnostic) {
         (void)maelys_cli_json_key(&extensions, "diagnostic");
-        diagnostic_json(&extensions, diagnostic);
+        diagnostic_json(&extensions, diagnostic, NULL);
     }
     (void)maelys_cli_json_end_object(&extensions);
     (void)maelys_cli_json_end_object(&extensions);
@@ -181,7 +223,7 @@ static int read_source(const char *path, char **out, size_t *length) {
 }
 
 static void diagnostic_json(maelys_cli_json_writer_t *json,
-                            const maelys_datalog_diagnostic_t *d) {
+                            const maelys_datalog_diagnostic_t *d, const char *file) {
     (void)maelys_cli_json_begin_object(json);
     (void)maelys_cli_json_key_string(json, "code", maelys_datalog_diag_code_name(d->code));
     (void)maelys_cli_json_key_string(json, "message", d->message);
@@ -193,7 +235,7 @@ static void diagnostic_json(maelys_cli_json_writer_t *json,
     if (d->present & MAELYS_DATALOG_DIAGNOSTIC_LOCATION) {
         (void)maelys_cli_json_key_unsigned(json, "line", (uint64_t)d->line);
         (void)maelys_cli_json_key_unsigned(json, "column", (uint64_t)d->column);
-        if (d->file[0]) (void)maelys_cli_json_key_string(json, "file", d->file);
+        if (file || d->file[0]) (void)maelys_cli_json_key_string(json, "file", file ? file : d->file);
     }
     if (d->present & MAELYS_DATALOG_DIAGNOSTIC_PREDICATE)
         (void)maelys_cli_json_key_string(json, "predicate", d->predicate);
@@ -237,25 +279,60 @@ static void diagnostic_json(maelys_cli_json_writer_t *json,
 
 static int verdict(maelys_cli_context_t *context, const char *code,
                    const char *message, const datalog_cli_error_t *error,
-                   const maelys_datalog_diagnostic_t *diagnostic) {
+                   const maelys_datalog_diagnostic_t *diagnostic, const char *path) {
+    const char *tag = diagnostic ? maelys_datalog_diag_code_name(diagnostic->code) : code;
+    const char *hint = diagnostic && diagnostic->hint[0] ? diagnostic->hint : NULL;
+    if (!path && diagnostic && (diagnostic->present & MAELYS_DATALOG_DIAGNOSTIC_LOCATION))
+        path = diagnostic->file;
+    char location[MAELYS_CLI_MAX_ERROR_MESSAGE] = "";
+    if (path && *path) {
+        if (diagnostic && (diagnostic->present & MAELYS_DATALOG_DIAGNOSTIC_LOCATION) &&
+            diagnostic->line && diagnostic->column)
+            (void)snprintf(location, sizeof location, "%s:%zu:%zu: ", path,
+                           diagnostic->line, diagnostic->column);
+        else
+            (void)snprintf(location, sizeof location, "%s: ", path);
+    }
+    char element[80] = "";
+    if (error && error->has_index)
+        (void)snprintf(element, sizeof element, human_translation(context,
+            " [element %zu]"), error->index);
+    char capacity[160] = "";
+    if (diagnostic && (diagnostic->present & MAELYS_DATALOG_DIAGNOSTIC_CAPACITY))
+        capacity_text(context, capacity, sizeof capacity, diagnostic->limit_kind,
+                      diagnostic->observed_count, diagnostic->limit);
+    if (error && error->limit_kind)
+        capacity_text(context, capacity, sizeof capacity, error->limit_kind,
+                      error->observed, error->limit);
+    char human[2u * MAELYS_CLI_MAX_ERROR_MESSAGE];
+    (void)snprintf(human, sizeof human, "%s[%s] %s%s%s", location, tag,
+        human_translation(context, message), element, capacity);
+    for (char *c = human; *c; ++c)
+        if ((unsigned char)*c < 32u || (unsigned char)*c == 127u) *c = '?';
+    if (hint) {
+        size_t used = strlen(human);
+        (void)snprintf(human + used, sizeof human - used, "%s%s",
+            human_translation(context, "\nHint: "), human_translation(context, hint));
+    }
     maelys_cli_json_writer_t json;
     maelys_cli_json_writer_init(&json);
     (void)maelys_cli_json_begin_object(&json);
     (void)maelys_cli_json_key_boolean(&json, "valid", 0);
     (void)maelys_cli_json_key(&json, "diagnostics");
     (void)maelys_cli_json_begin_array(&json);
-    if (diagnostic) diagnostic_json(&json, diagnostic);
+    if (diagnostic) diagnostic_json(&json, diagnostic, path);
     else {
         (void)maelys_cli_json_begin_object(&json);
         (void)maelys_cli_json_key_string(&json, "code", code);
         (void)maelys_cli_json_key_string(&json, "message", message);
         if (error && error->has_index)
             (void)maelys_cli_json_key_unsigned(&json, "index", (uint64_t)error->index);
+        reader_capacity_json(&json, error);
         (void)maelys_cli_json_end_object(&json);
     }
     (void)maelys_cli_json_end_array(&json);
     (void)maelys_cli_json_end_object(&json);
-    return maelys_cli_succeed_writer(context, &json, message,
+    return maelys_cli_succeed_writer(context, &json, human,
                                     MAELYS_CLI_EXIT_VIOLATIONS);
 }
 
@@ -277,6 +354,7 @@ static int domains_load(maelys_cli_context_t *context, state_t *state,
     for (size_t i = 0; i < count; ++i) {
         const char *path = maelys_cli_option_at(context, "domain", i);
         if (datalog_cli_domain_read(path, &state->domains[i], error) != 0) {
+            error->path = path;
             if (checking && !error->parse_error && !error->io_error &&
                 !error->internal_error) return -2;
             (void)detailed_failure(context, error->not_found ? MAELYS_CLI_CODE_NOT_FOUND
@@ -446,14 +524,17 @@ static int command_check(maelys_cli_context_t *context) {
     maelys_datalog_diagnostic_t diagnostic = MAELYS_DATALOG_DIAGNOSTIC_INIT;
     int rc = domains_load(context, &state, 1, &error);
     if (rc == -2) {
-        int result = verdict(context, "DOMAIN_INVALID", error.message, &error, NULL);
+        int result = verdict(context, "DOMAIN_INVALID", error.message, &error, NULL, error.path);
         cleanup(&state); return result;
     }
     if (rc != 0) { cleanup(&state); return 1; }
     rc = policy_load(context, &state, 1, &diagnostic);
     if (rc == -2) {
+        const char *path = maelys_cli_operand(context, 0u);
+        if (!path && strcmp(diagnostic.file, "<manifest-buffer>") == 0)
+            path = maelys_cli_option(context, "manifest");
         int result = verdict(context, "POLICY_INVALID", diagnostic.message,
-                             NULL, &diagnostic);
+                             NULL, &diagnostic, path);
         cleanup(&state); return result;
     }
     if (rc != 0) { cleanup(&state); return 1; }
@@ -1088,22 +1169,22 @@ static const maelys_cli_example_t explain_examples[] = {
 };
 
 static const maelys_cli_command_t commands[] = {
-    {MAELYS_CLI_READ("check", "check", "Validate a policy or manifest; exit 2 means semantic rejection.",
+    {MAELYS_CLI_READ("check", "check", "Validate a policy or manifest. Validation exits 2 with a report on stdout (ok: true, valid: false). Failures exit 1 and go to stderr. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
                      command_check), MAELYS_CLI_OPERANDS(policy_operand),
      MAELYS_CLI_OPTIONS(policy_options), MAELYS_CLI_SCHEMA(datalog_check_schema), MAELYS_CLI_EXAMPLES(check_examples)},
-    {MAELYS_CLI_READ("inspect", "inspect", "Show compiled policy statistics, limits and authorized queries without solving.",
+    {MAELYS_CLI_READ("inspect", "inspect", "Show compiled policy statistics, limits and authorized queries without solving. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
                      command_inspect), MAELYS_CLI_OPERANDS(policy_operand),
      MAELYS_CLI_OPTIONS(policy_options), MAELYS_CLI_SCHEMA(datalog_inspect_schema), MAELYS_CLI_EXAMPLES(inspect_examples)},
-    {MAELYS_CLI_READ("queries", "queries", "List the predicates each policy allows you to query.",
+    {MAELYS_CLI_READ("queries", "queries", "List the predicates each policy allows you to query. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
                      command_queries), MAELYS_CLI_OPERANDS(policy_operand),
      MAELYS_CLI_OPTIONS(policy_options), MAELYS_CLI_SCHEMA(datalog_queries_schema), MAELYS_CLI_EXAMPLES(queries_examples)},
-    {MAELYS_CLI_READ("fingerprint", "fingerprint", "Show the policy fingerprint and its configured execution fingerprint.",
+    {MAELYS_CLI_READ("fingerprint", "fingerprint", "Show the policy fingerprint and its configured execution fingerprint. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
                      command_fingerprint), MAELYS_CLI_OPERANDS(source_operand),
      MAELYS_CLI_OPTIONS(fingerprint_options), MAELYS_CLI_SCHEMA(datalog_fingerprint_schema), MAELYS_CLI_EXAMPLES(fingerprint_examples)},
-    {MAELYS_CLI_READ("solve", "solve", "Evaluate a policy with input facts and print query results.",
+    {MAELYS_CLI_READ("solve", "solve", "Evaluate a policy with input facts and print query results. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
                      command_solve), MAELYS_CLI_OPERANDS(source_operand),
      MAELYS_CLI_OPTIONS(solve_options), MAELYS_CLI_SCHEMA(datalog_solve_schema), MAELYS_CLI_EXAMPLES(solve_examples)},
-    {MAELYS_CLI_READ("explain", "explain", "Evaluate a policy and explain why a fact is present or absent.",
+    {MAELYS_CLI_READ("explain", "explain", "Evaluate a policy and explain why a fact is present or absent. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
                      command_explain), MAELYS_CLI_OPERANDS(explain_operands),
      MAELYS_CLI_OPTIONS(explain_options), MAELYS_CLI_SCHEMA(datalog_explain_schema), MAELYS_CLI_EXAMPLES(explain_examples)},
 };

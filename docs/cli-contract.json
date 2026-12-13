@@ -495,7 +495,7 @@
                       "type": "string"
                     },
                     "column": {
-                      "minimum": 1,
+                      "minimum": 0,
                       "type": "integer"
                     },
                     "comparisonOp": {
@@ -551,7 +551,7 @@
                       "type": "integer"
                     },
                     "line": {
-                      "minimum": 1,
+                      "minimum": 0,
                       "type": "integer"
                     },
                     "message": {
@@ -712,7 +712,7 @@
           "pattern": [
             "check"
           ],
-          "purpose": "Validate a policy or manifest; exit 2 means semantic rejection.",
+          "purpose": "Validate a policy or manifest. Validation exits 2 with a report on stdout (ok: true, valid: false). Failures exit 1 and go to stderr. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
           "usage": "check [POLICY] --domain FILE... [--manifest FILE] [--policy-id ID] [--allow-test-only] [--allow-undeclared-policy-atoms]"
         },
         {
@@ -990,7 +990,7 @@
           "pattern": [
             "inspect"
           ],
-          "purpose": "Show compiled policy statistics, limits and authorized queries without solving.",
+          "purpose": "Show compiled policy statistics, limits and authorized queries without solving. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
           "usage": "inspect [POLICY] --domain FILE... [--manifest FILE] [--policy-id ID] [--allow-test-only] [--allow-undeclared-policy-atoms]"
         },
         {
@@ -1169,7 +1169,7 @@
           "pattern": [
             "queries"
           ],
-          "purpose": "List the predicates each policy allows you to query.",
+          "purpose": "List the predicates each policy allows you to query. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
           "usage": "queries [POLICY] --domain FILE... [--manifest FILE] [--policy-id ID] [--allow-test-only] [--allow-undeclared-policy-atoms]"
         },
         {
@@ -1269,7 +1269,7 @@
           "pattern": [
             "fingerprint"
           ],
-          "purpose": "Show the policy fingerprint and its configured execution fingerprint.",
+          "purpose": "Show the policy fingerprint and its configured execution fingerprint. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
           "usage": "fingerprint POLICY --domain FILE [--policy-id ID] [--work-limit N]"
         },
         {
@@ -1592,7 +1592,7 @@
           "pattern": [
             "solve"
           ],
-          "purpose": "Evaluate a policy with input facts and print query results.",
+          "purpose": "Evaluate a policy with input facts and print query results. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
           "usage": "solve POLICY --domain FILE --facts FILE [--policy-id ID] [--query PRED[/ARITY]...] [--work-limit N]"
         },
         {
@@ -2371,7 +2371,7 @@
           "pattern": [
             "explain"
           ],
-          "purpose": "Evaluate a policy and explain why a fact is present or absent.",
+          "purpose": "Evaluate a policy and explain why a fact is present or absent. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
           "usage": "explain POLICY PREDICATE [TERMS...] --domain FILE --facts FILE --why true|false [--raw] [--policy-id ID] [--work-limit N]"
         }
       ],
@@ -2547,6 +2547,7 @@
         "canonical": "en",
         "languages": {
           "fr": {
+            "\nHint: ": "\nConseil : ",
             "\nRule ": "\nLa r\u00e8gle ",
             "\nThe explanation is incomplete: an exploration limit was reached.\n": "\nL\u2019explication est incompl\u00e8te : une limite d\u2019exploration a \u00e9t\u00e9 atteinte.\n",
             "  %zu predicates, %zu policy facts, %zu rules\n  program limits: input=%zu, derived=%zu, per predicate=%zu\n  inspection capacity: input=%zu, derived=%zu, symbols=%zu, text bytes=%zu\n": "  %zu pr\u00e9dicats, %zu faits de politique, %zu r\u00e8gles\n  limites du programme : entr\u00e9e=%zu, d\u00e9riv\u00e9s=%zu, par pr\u00e9dicat=%zu\n  capacit\u00e9s d\u2019inspection : entr\u00e9e=%zu, d\u00e9riv\u00e9s=%zu, symboles=%zu, octets de texte=%zu\n",
@@ -2561,6 +2562,9 @@
             " (policy fact)": " (fait de la politique)",
             " Observed ": " Valeur observ\u00e9e : ",
             " Observed value: ": " Valeur observ\u00e9e : ",
+            " [%s: observed %llu, limit %zu]": " [%s : observ\u00e9 %llu, limite %zu]",
+            " [element %zu]": " [\u00e9l\u00e9ment %zu]",
+            " [limit %u: observed %llu, maximum %zu]": " [limite %u : observ\u00e9 %llu, maximum %zu]",
             " cannot derive ": " ne peut pas d\u00e9duire ",
             " derives ": " d\u00e9duit ",
             "%s/%zu (%zu fact):\n": "%s/%zu (%zu fait) :\n",
@@ -2574,8 +2578,8 @@
             "Datalog file containing input facts (EDB); rules are not accepted.": "Fichier Datalog contenant les faits d\u2019entr\u00e9e (EDB) ; les r\u00e8gles ne sont pas accept\u00e9es.",
             "Datalog source file. Example paths are relative to the maelys-datalog-cli source checkout.": "Fichier source Datalog. Les chemins des exemples sont relatifs \u00e0 la racine du d\u00e9p\u00f4t maelys-datalog-cli.",
             "Datalog source file; omit only with --manifest. Example paths are relative to the maelys-datalog-cli source checkout.": "Fichier source Datalog ; \u00e0 omettre uniquement avec --manifest. Les chemins des exemples sont relatifs \u00e0 la racine du d\u00e9p\u00f4t maelys-datalog-cli.",
-            "Evaluate a policy and explain why a fact is present or absent.": "\u00c9valuer une politique et expliquer pourquoi un fait est pr\u00e9sent ou absent.",
-            "Evaluate a policy with input facts and print query results.": "\u00c9valuer une politique avec les faits fournis et afficher les r\u00e9sultats des requ\u00eates.",
+            "Evaluate a policy and explain why a fact is present or absent. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "\u00c9valuer une politique et expliquer pourquoi un fait est pr\u00e9sent ou absent. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
+            "Evaluate a policy with input facts and print query results. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "\u00c9valuer une politique avec les faits fournis et afficher les r\u00e9sultats des requ\u00eates. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
             "Evaluate the RBAC policy and list all authorized query results.": "\u00c9valuer la politique RBAC et lister les r\u00e9sultats de toutes les requ\u00eates autoris\u00e9es.",
             "Explain a boolean query.": "Expliquer une requ\u00eate avec un bool\u00e9en.",
             "Explain an integer query.": "Expliquer une requ\u00eate avec un entier.",
@@ -2588,8 +2592,9 @@
             "JSON file declaring the domain, predicates and atoms.": "Fichier JSON d\u00e9clarant le domaine, ses pr\u00e9dicats et ses atomes.",
             "Limits reached: ": "Limites atteintes : ",
             "List the RBAC policy authorized queries.": "Lister les requ\u00eates autoris\u00e9es de la politique RBAC.",
-            "List the predicates each policy allows you to query.": "Lister les pr\u00e9dicats que chaque politique autorise \u00e0 interroger.",
+            "List the predicates each policy allows you to query. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "Lister les pr\u00e9dicats que chaque politique autorise \u00e0 interroger. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
             "Load a policy set instead of POLICY. Repeat --domain for each domain used by the manifest.": "Charger un ensemble de politiques \u00e0 la place de POLICY. R\u00e9p\u00e9ter --domain pour chaque domaine utilis\u00e9 par le manifeste.",
+            "Manifest file entries are relative to the manifest directory.": "Les chemins file sont relatifs au dossier du manifeste.",
             "NUL byte in policy source": "octet NUL dans la source de la politique",
             "Negation fails because this fact exists: ": "La n\u00e9gation \u00e9choue car ce fait existe : ",
             "No derivation is available. Use --why false to inspect the obstacles.\n": "Aucune d\u00e9duction n\u2019est disponible. Utiliser --why false pour examiner les obstacles.\n",
@@ -2604,10 +2609,10 @@
             "Recursion has no supporting fact to start from: ": "La r\u00e9cursion n\u2019a aucun fait de d\u00e9part : ",
             "Required absence confirmed: ": "Absence requise confirm\u00e9e : ",
             "Select results by predicate name or name/arity. Repeat to select several; defaults to all authorized queries.": "S\u00e9lectionner les r\u00e9sultats par nom de pr\u00e9dicat ou nom/arit\u00e9. R\u00e9p\u00e9ter pour en s\u00e9lectionner plusieurs ; par d\u00e9faut, toutes les requ\u00eates autoris\u00e9es.",
-            "Show compiled policy statistics, limits and authorized queries without solving.": "Afficher les statistiques, les limites et les requ\u00eates autoris\u00e9es des politiques compil\u00e9es, sans les ex\u00e9cuter.",
+            "Show compiled policy statistics, limits and authorized queries without solving. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "Afficher les statistiques, les limites et les requ\u00eates autoris\u00e9es des politiques compil\u00e9es, sans les ex\u00e9cuter. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
             "Show only can_deliver/1 results.": "Afficher uniquement les r\u00e9sultats de can_deliver/1.",
             "Show the RBAC policy and execution fingerprints.": "Afficher les empreintes de la politique RBAC et de son ex\u00e9cution.",
-            "Show the policy fingerprint and its configured execution fingerprint.": "Afficher les empreintes de la politique et de sa configuration d\u2019ex\u00e9cution.",
+            "Show the policy fingerprint and its configured execution fingerprint. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "Afficher les empreintes de la politique et de sa configuration d\u2019ex\u00e9cution. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
             "The comparison fails: ": "La comparaison \u00e9choue : ",
             "The comparison holds: ": "La comparaison est satisfaite : ",
             "The count condition holds for ": "La condition de comptage est satisfaite pour ",
@@ -2630,7 +2635,7 @@
             "Use --raw for the original document. --field document escapes newlines in text and is unavailable with --format json.": "Utiliser --raw pour le document original. --field document \u00e9chappe les sauts de ligne en texte et ne s\u2019utilise pas avec --format json.",
             "Validate Datalog policies, query facts and explain results.": "Valider des politiques Datalog, interroger les faits et expliquer les r\u00e9sultats.",
             "Validate a manifest with two domains.": "Valider un manifeste avec deux domaines.",
-            "Validate a policy or manifest; exit 2 means semantic rejection.": "Valider une politique ou un manifeste ; le code de sortie 2 indique un rejet s\u00e9mantique.",
+            "Validate a policy or manifest. Validation exits 2 with a report on stdout (ok: true, valid: false). Failures exit 1 and go to stderr. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "Valider une politique ou un manifeste. Un rapport de validation n\u00e9gatif sort sur stdout avec le code 2 (ok: true, valid: false). Un \u00e9chec sort sur stderr avec le code 1. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
             "Validate the RBAC policy and its domain.": "Valider la politique RBAC et son domaine.",
             "at least one --domain is required": "au moins un --domain est requis",
             "candidate rules": "r\u00e8gles candidates",

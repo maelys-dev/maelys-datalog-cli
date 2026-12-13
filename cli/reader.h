@@ -15,10 +15,14 @@ typedef struct {
 
 typedef struct {
     char message[256];
+    const char *path;
     const char *message_argument; /* Optional path for a single %s template. */
     int json_error_code;
     const char *message_template; /* Literal template for human diagnostics. */
     size_t index, line, column;
+    maelys_datalog_limit_t limit_kind;
+    uint64_t observed;
+    size_t limit;
     int has_index;
     int parse_error;
     int io_error;

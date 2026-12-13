@@ -38,3 +38,13 @@ operational error; the latter can carry a successful Why-false obstacle report.
 Known explanation diagnostic messages and hints are translated in French text
 mode. Machine fields and diagnostic strings remain canonical English, as with
 other CLI diagnostics; successful engine explanation documents remain verbatim.
+
+
+`check` reports semantic rejection as data on stdout, with `ok: true`,
+`valid: false` and exit code 2. Execution failures use stderr and exit
+code 1, including JSON envelopes. Use `2>&1` when a caller needs to
+capture either envelope on one stream.
+
+A reader error may also report `observedCount`, `limit` and `limitKind`
+when it hit a budget reported by the SDK. The observed count for an
+oversized facts file is the first rejected count.
