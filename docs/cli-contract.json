@@ -1714,7 +1714,7 @@
                 "repeatable": false,
                 "required": false,
                 "requires": [],
-                "summary": "Print the SDK explanation document verbatim in text format; JSON always includes it."
+                "summary": "Use --raw for the original document. --field document escapes newlines in text and is unavailable with --format json."
               },
               {
                 "argument": {
@@ -1754,7 +1754,7 @@
                 "repeatable": false,
                 "required": true,
                 "requires": [],
-                "summary": "true: explain a derivation; false: explain an absent fact. Text is readable prose; JSON retains the SDK document and typed structure."
+                "summary": "true: explain a derivation; false: explain an absent fact. Text is readable prose; JSON retains the SDK document and typed structure. JSON maps origin=none to not-applicable and kind=positive to positive-fact. The limitHits bits 1, 2, 4, 8 and 16 mean candidate rules, substitutions, depth, diagnostics and filter cost, respectively."
               },
               {
                 "argument": {
@@ -1927,6 +1927,9 @@
                       "kind": {
                         "const": "variable"
                       },
+                      "name": {
+                        "type": "string"
+                      },
                       "value": {
                         "minimum": 0,
                         "type": "integer"
@@ -1947,6 +1950,9 @@
                     "items": {
                       "additionalProperties": false,
                       "properties": {
+                        "name": {
+                          "type": "string"
+                        },
                         "value": {
                           "$ref": "#/$defs/term"
                         },
@@ -2547,17 +2553,21 @@
             "  (no authorized queries)\n": "  (aucune requ\u00eate autoris\u00e9e)\n",
             "  (none)\n": "  (aucun fait)\n",
             "  Already satisfied: ": "  D\u00e9j\u00e0 satisfait : ",
+            "  Diagnostic depth: ": "  Profondeur du diagnostic : ",
             "  With ": "  Avec ",
             " (derived fact)": " (fait d\u00e9duit)",
             " (domain ": " (domaine ",
             " (input fact)": " (fait d\u2019entr\u00e9e)",
             " (policy fact)": " (fait de la politique)",
+            " Observed ": " Valeur observ\u00e9e : ",
+            " Observed value: ": " Valeur observ\u00e9e : ",
             " cannot derive ": " ne peut pas d\u00e9duire ",
             " derives ": " d\u00e9duit ",
             "%s/%zu (%zu fact):\n": "%s/%zu (%zu fait) :\n",
             "%s/%zu (%zu facts):\n": "%s/%zu (%zu faits) :\n",
             "--manifest conflicts with an inline policy operand or --policy-id": "--manifest est incompatible avec une politique autonome ou --policy-id",
             "--work-limit requires WORK_LIMIT capability; the reference backend does not support a nonzero work limit": "--work-limit n\u00e9cessite la capacit\u00e9 WORK_LIMIT ; le backend de r\u00e9f\u00e9rence ne prend pas en charge une limite non nulle",
+            "; expected ": ". Valeur attendue : ",
             "Allow manifest entries marked test-only.": "Autoriser les entr\u00e9es du manifeste marqu\u00e9es comme r\u00e9serv\u00e9es aux tests.",
             "Allow manifest policies to use atoms absent from the domain declaration.": "Autoriser les politiques du manifeste \u00e0 utiliser des atomes absents de la d\u00e9claration du domaine.",
             "Authorized predicate name, optionally followed by /ARITY.": "Nom d\u2019un pr\u00e9dicat autoris\u00e9, \u00e9ventuellement suivi de /ARITY.",
@@ -2571,10 +2581,12 @@
             "Explain an integer query.": "Expliquer une requ\u00eate avec un entier.",
             "Explain why can_deliver(\"Leela\") is derived.": "Expliquer pourquoi can_deliver(\"Leela\") est d\u00e9duit.",
             "Explain why can_deliver(\"Mallory\") is absent, as JSON with text and typed structure.": "Expliquer l\u2019absence de can_deliver(\"Mallory\") en JSON, avec le texte et la structure typ\u00e9e.",
+            "Exploration counts: ": "Comptes de l\u2019exploration : ",
             "Identifier for the source policy (default: cli).": "Identifiant de la politique source (par d\u00e9faut : cli).",
             "Inspect the RBAC compiled policy and its authorized queries.": "Inspecter la politique RBAC compil\u00e9e et ses requ\u00eates autoris\u00e9es.",
             "Inspect the enabled policies of a multi-domain manifest.": "Inspecter les politiques actives d\u2019un manifeste multi-domaines.",
             "JSON file declaring the domain, predicates and atoms.": "Fichier JSON d\u00e9clarant le domaine, ses pr\u00e9dicats et ses atomes.",
+            "Limits reached: ": "Limites atteintes : ",
             "List the RBAC policy authorized queries.": "Lister les requ\u00eates autoris\u00e9es de la politique RBAC.",
             "List the predicates each policy allows you to query.": "Lister les pr\u00e9dicats que chaque politique autorise \u00e0 interroger.",
             "Load a policy set instead of POLICY. Repeat --domain for each domain used by the manifest.": "Charger un ensemble de politiques \u00e0 la place de POLICY. R\u00e9p\u00e9ter --domain pour chaque domaine utilis\u00e9 par le manifeste.",
@@ -2583,15 +2595,14 @@
             "No derivation is available. Use --why false to inspect the obstacles.\n": "Aucune d\u00e9duction n\u2019est disponible. Utiliser --why false pour examiner les obstacles.\n",
             "No enabled policies.\n": "Aucune politique active.\n",
             "No matching fact for ": "Aucun fait ne correspond \u00e0 ",
-            "No matching fact: ": "Aucun fait correspondant : ",
             "No query predicates declared.\n": "Aucun pr\u00e9dicat interrogeable d\u00e9clar\u00e9.\n",
             "No rule can derive this fact.\n": "Aucune r\u00e8gle ne peut d\u00e9duire ce fait.\n",
             "One argument per term: an int64, true, false or a double-quoted symbol. Preserve the symbol quotes with shell quoting, e.g. '\"Leela\"'. Omit terms only for a predicate of arity zero.": "Un argument par terme : entier int64, true, false ou symbole entre guillemets doubles. Prot\u00e9ger ces guillemets dans le shell, par exemple '\"Leela\"'. Omettre les termes uniquement pour un pr\u00e9dicat d\u2019arit\u00e9 z\u00e9ro.",
             "Policy valid.": "Politique valide.",
             "Positive cooperative work budget; unsupported by the reference backend. Omit for no limit.": "Budget coop\u00e9ratif de travail strictement positif, non pris en charge par le backend de r\u00e9f\u00e9rence. Omettre cette option pour ne pas fixer de limite.",
-            "Print the SDK explanation document verbatim in text format; JSON always includes it.": "Afficher le document d\u2019explication brut du SDK en format texte ; le JSON le contient toujours.",
             "Query the symbol \"Leela\"; keep its double quotes inside one shell argument.": "Interroger le symbole \"Leela\" ; conserver ses guillemets doubles dans un seul argument du shell.",
             "Recursion has no supporting fact to start from: ": "La r\u00e9cursion n\u2019a aucun fait de d\u00e9part : ",
+            "Required absence confirmed: ": "Absence requise confirm\u00e9e : ",
             "Select results by predicate name or name/arity. Repeat to select several; defaults to all authorized queries.": "S\u00e9lectionner les r\u00e9sultats par nom de pr\u00e9dicat ou nom/arit\u00e9. R\u00e9p\u00e9ter pour en s\u00e9lectionner plusieurs ; par d\u00e9faut, toutes les requ\u00eates autoris\u00e9es.",
             "Show compiled policy statistics, limits and authorized queries without solving.": "Afficher les statistiques, les limites et les requ\u00eates autoris\u00e9es des politiques compil\u00e9es, sans les ex\u00e9cuter.",
             "Show only can_deliver/1 results.": "Afficher uniquement les r\u00e9sultats de can_deliver/1.",
@@ -2600,6 +2611,7 @@
             "The comparison fails: ": "La comparaison \u00e9choue : ",
             "The comparison holds: ": "La comparaison est satisfaite : ",
             "The count condition holds for ": "La condition de comptage est satisfaite pour ",
+            "The count of distinct projected values differs from the requested value: ": "Le nombre de valeurs projet\u00e9es distinctes diff\u00e8re de la valeur demand\u00e9e : ",
             "The fact is not derived: ": "Le fait n\u2019est pas d\u00e9duit : ",
             "The fact is present, so an absence explanation does not apply:\n": "Le fait est pr\u00e9sent ; une explication de son absence ne s\u2019applique donc pas :\n",
             "The fact is present: ": "Le fait est pr\u00e9sent : ",
@@ -2611,22 +2623,25 @@
             "The minimum condition holds for ": "La condition de minimum est satisfaite pour ",
             "The minimum differs from the requested value: ": "Le minimum diff\u00e8re de la valeur demand\u00e9e : ",
             "The minimum has no matching input fact: ": "Le minimum n\u2019a aucun fait d\u2019entr\u00e9e correspondant : ",
-            "The number of matching facts differs from the requested value: ": "Le nombre de faits correspondants diff\u00e8re de la valeur demand\u00e9e : ",
             "The sum condition holds for ": "La condition de somme est satisfaite pour ",
             "The sum differs from the requested value: ": "La somme diff\u00e8re de la valeur demand\u00e9e : ",
             "This does not prove that the fact cannot be derived.\n": "Cela ne prouve pas que le fait ne peut pas \u00eatre d\u00e9duit.\n",
             "Unable to serialize diagnostic details.": "Impossible de s\u00e9rialiser les d\u00e9tails du diagnostic.",
+            "Use --raw for the original document. --field document escapes newlines in text and is unavailable with --format json.": "Utiliser --raw pour le document original. --field document \u00e9chappe les sauts de ligne en texte et ne s\u2019utilise pas avec --format json.",
             "Validate Datalog policies, query facts and explain results.": "Valider des politiques Datalog, interroger les faits et expliquer les r\u00e9sultats.",
             "Validate a manifest with two domains.": "Valider un manifeste avec deux domaines.",
             "Validate a policy or manifest; exit 2 means semantic rejection.": "Valider une politique ou un manifeste ; le code de sortie 2 indique un rejet s\u00e9mantique.",
             "Validate the RBAC policy and its domain.": "Valider la politique RBAC et son domaine.",
             "at least one --domain is required": "au moins un --domain est requis",
+            "candidate rules": "r\u00e8gles candidates",
             "cannot open facts: %s": "impossible d\u2019ouvrir les faits : %s",
             "cannot read EDB fact limit": "impossible de lire la limite des faits EDB",
             "cannot read domain file: %s": "impossible de lire le domaine : %s",
             "cannot read engine limits": "impossible de lire les limites du moteur",
             "check the result lifetime, query, kind and explanation storage": "v\u00e9rifier la dur\u00e9e de vie du r\u00e9sultat, la requ\u00eate, le type d\u2019explication et son stockage",
             "choose one POLICY or --manifest; manifest flags and multiple domains require --manifest": "choisir POLICY ou --manifest ; les options du manifeste et les domaines multiples n\u00e9cessitent --manifest",
+            "depth": "profondeur",
+            "diagnostics": "diagnostics",
             "domain JSON rejected (%d) at %zu:%zu": "JSON du domaine rejet\u00e9 (%d) \u00e0 %zu:%zu",
             "domain file not found: %s": "fichier de domaine introuvable : %s",
             "duplicate domain name": "nom de domaine dupliqu\u00e9",
@@ -2652,6 +2667,7 @@
             "fact %zu at %zu:%zu: unterminated symbol escape": "fait %zu \u00e0 %zu:%zu : \u00e9chappement de symbole non termin\u00e9",
             "fact %zu at %zu:%zu: unterminated symbol string": "fait %zu \u00e0 %zu:%zu : symbole entre guillemets non termin\u00e9",
             "facts file not found: %s": "fichier de faits introuvable : %s",
+            "filter cost": "co\u00fbt des filtres",
             "fingerprint output unavailable": "sortie des empreintes indisponible",
             "invalid JSON object": "objet JSON invalide",
             "invalid predicate array or capacity": "liste de pr\u00e9dicats ou capacit\u00e9 invalide",
@@ -2671,7 +2687,8 @@
             "query term count differs from predicate arity": "le nombre de termes diff\u00e8re de l\u2019arit\u00e9 du pr\u00e9dicat",
             "requested SDK object was not found": "l\u2019objet demand\u00e9 au SDK est introuvable",
             "result introspection failed": "\u00e9chec de l\u2019introspection du r\u00e9sultat",
-            "true: explain a derivation; false: explain an absent fact. Text is readable prose; JSON retains the SDK document and typed structure.": "true : expliquer une d\u00e9duction ; false : expliquer un fait absent. Le texte est lisible ; le JSON conserve le document du SDK et la structure typ\u00e9e.",
+            "substitutions": "substitutions",
+            "true: explain a derivation; false: explain an absent fact. Text is readable prose; JSON retains the SDK document and typed structure. JSON maps origin=none to not-applicable and kind=positive to positive-fact. The limitHits bits 1, 2, 4, 8 and 16 mean candidate rules, substitutions, depth, diagnostics and filter cost, respectively.": "true : expliquer une d\u00e9duction ; false : expliquer un fait absent. Le texte est lisible ; le JSON conserve le document du SDK et la structure typ\u00e9e. Le JSON rend origin=none par not-applicable et kind=positive par positive-fact. Les bits 1, 2, 4, 8 et 16 de limitHits d\u00e9signent les r\u00e8gles candidates, les substitutions, la profondeur, les diagnostics et le co\u00fbt des filtres.",
             "unknown or non-query predicate": "pr\u00e9dicat inconnu ou non interrogeable",
             "unknown predicate role": "r\u00f4le de pr\u00e9dicat inconnu",
             "unsupported domain format": "format de domaine non pris en charge",
