@@ -4,8 +4,10 @@ All notable changes to `maelys-datalog-cli` are documented here.
 
 ## Unreleased
 
-- Build against the pinned Maelys Datalog SDK v0.27.1.
+## 0.7.0 — 2026-12-13
 
+- Build against the pinned `maelys-datalog` SDK v0.27.1
+  (`b1019f782e15ed95cc6f161dda71a16701c7c753`).
 - Show observed aggregate values, confirmed absences, exploration limits and
   diagnostic depth in English and French explanations. Omit anonymous
   bindings in text and include retained variable names in structured JSON.
