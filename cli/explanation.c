@@ -32,7 +32,23 @@ static void fact(maelys_cli_json_writer_t *j, const maelys_datalog_fact_t *f) {
     for (size_t i = 0; i < f->arity; ++i) value(j, &f->terms[i]);
     (void)maelys_cli_json_end_array(j); (void)maelys_cli_json_end_object(j);
 }
-static void atom(maelys_cli_json_writer_t *j, const maelys_datalog_ir_atom_t *a) {
+static const char *variable_name(const maelys_datalog_program_t *program,
+                                 size_t rule_id, unsigned id) {
+    const char *source = NULL;
+    if (program && rule_id &&
+        maelys_datalog_program_rule_variable_name(program, rule_id - 1u, id,
+                                                  &source) == MAELYS_DATALOG_STATUS_OK)
+        return source;
+    return NULL;
+}
+
+/* Public program IR reserves IDs 26..31 for local existential variables. */
+static int local_variable(unsigned id) {
+    return id >= 26u && id < MAELYS_DATALOG_IR_MAX_VARIABLES;
+}
+
+static void atom(maelys_cli_json_writer_t *j, const maelys_datalog_ir_atom_t *a,
+                 const maelys_datalog_program_t *program, size_t rule_id) {
     (void)maelys_cli_json_begin_object(j);
     (void)maelys_cli_json_key_string(j, "predicate", a->predicate);
     (void)maelys_cli_json_key(j, "terms"); (void)maelys_cli_json_begin_array(j);
@@ -42,6 +58,8 @@ static void atom(maelys_cli_json_writer_t *j, const maelys_datalog_ir_atom_t *a)
             (void)maelys_cli_json_begin_object(j);
             (void)maelys_cli_json_key_string(j, "kind", "variable");
             (void)maelys_cli_json_key_unsigned(j, "value", t->as.variable);
+            const char *source = variable_name(program, rule_id, t->as.variable);
+            if (source) (void)maelys_cli_json_key_string(j, "name", source);
             (void)maelys_cli_json_end_object(j);
         } else {
             maelys_datalog_value_t v = {0};
@@ -69,7 +87,8 @@ static void filter(maelys_cli_json_writer_t *j, size_t index, const maelys_datal
     (void)maelys_cli_json_end_object(j);
 }
 maelys_datalog_status_t datalog_cli_explanation_json(maelys_cli_json_writer_t *j,
-        const maelys_datalog_prepared_explanation_t *prepared, const maelys_datalog_fact_t *query) {
+        const maelys_datalog_prepared_explanation_t *prepared,
+        const maelys_datalog_program_t *program, const maelys_datalog_fact_t *query) {
     maelys_datalog_explanation_info_t info = {0};
     maelys_datalog_status_t rc = maelys_datalog_prepared_explanation_info(prepared, &info);
     if (rc != MAELYS_DATALOG_STATUS_OK) return rc;
@@ -120,7 +139,7 @@ maelys_datalog_status_t datalog_cli_explanation_json(maelys_cli_json_writer_t *j
             (void)maelys_cli_json_key(j, "parentStep");
             if (p.parent_step == MAELYS_DATALOG_EXPLANATION_NO_STEP) (void)maelys_cli_json_null(j);
             else (void)maelys_cli_json_unsigned(j, p.parent_step);
-            if (p.atom.predicate) {(void)maelys_cli_json_key(j, "atom"); atom(j, &p.atom);}
+            if (p.atom.predicate) {(void)maelys_cli_json_key(j, "atom"); atom(j, &p.atom, program, s.rule_id);}
             if (p.kind == MAELYS_DATALOG_EXPLANATION_PREMISE_COMPARISON_TRUE) comparison(j, p.op, &p.lhs, &p.rhs);
             if (p.kind == MAELYS_DATALOG_EXPLANATION_PREMISE_FILTER_TRUE) filter(j, p.filter_program_index, &p.filter_value);
             if (p.kind >= MAELYS_DATALOG_EXPLANATION_PREMISE_COUNT && p.kind <= MAELYS_DATALOG_EXPLANATION_PREMISE_SUM) {
@@ -146,7 +165,7 @@ maelys_datalog_status_t datalog_cli_explanation_json(maelys_cli_json_writer_t *j
         (void)maelys_cli_json_key_string(j, "origin", origin(o.obstacle_origin));
         (void)maelys_cli_json_key_unsigned(j, "bodyIndex", o.body_index);
         (void)maelys_cli_json_key_unsigned(j, "unboundTermMask", o.unbound_term_mask);
-        if (o.pattern.predicate) {(void)maelys_cli_json_key(j, "pattern"); atom(j, &o.pattern);}
+        if (o.pattern.predicate) {(void)maelys_cli_json_key(j, "pattern"); atom(j, &o.pattern, program, o.rule_id);}
         if (o.obstacle_kind == MAELYS_DATALOG_WHY_FALSE_OBSTACLE_COMPARISON_FALSE) comparison(j, o.op, &o.lhs, &o.rhs);
         if (o.obstacle_kind == MAELYS_DATALOG_WHY_FALSE_OBSTACLE_FILTER_FALSE) filter(j, o.filter_program_index, &o.filter_value);
         (void)maelys_cli_json_key(j, "bindings"); (void)maelys_cli_json_begin_array(j);
@@ -154,6 +173,8 @@ maelys_datalog_status_t datalog_cli_explanation_json(maelys_cli_json_writer_t *j
             if (!(o.bound_variable_mask & (UINT32_C(1) << n))) continue;
             (void)maelys_cli_json_begin_object(j);
             (void)maelys_cli_json_key_unsigned(j, "variable", n);
+            const char *source = variable_name(program, o.rule_id, (unsigned)n);
+            if (source) (void)maelys_cli_json_key_string(j, "name", source);
             (void)maelys_cli_json_key(j, "value"); value(j, &o.substitution[n]);
             (void)maelys_cli_json_end_object(j);
         }
@@ -238,13 +259,9 @@ static void human_fact(explanation_text_t *out, const maelys_datalog_fact_t *f) 
     append(out, ").");
 }
 static void variable(explanation_text_t *out, unsigned id) {
-    /* The SDK names a variable only when the source spelling was retained; a
-     * numeric ID is never decoded into a name. Absent names keep the SDK's ?N. */
-    const char *source_name = NULL;
-    if (out->program && out->rule_id &&
-        maelys_datalog_program_rule_variable_name(out->program, out->rule_id - 1u, id,
-                                                  &source_name) == MAELYS_DATALOG_STATUS_OK)
-        append(out, source_name);
+    const char *source = variable_name(out->program, out->rule_id, id);
+    if (source) append(out, source);
+    else if (local_variable(id)) append(out, "_");
     else {append(out, "?"); number(out, id);}
 }
 static void human_atom(explanation_text_t *out, const maelys_datalog_ir_atom_t *a) {
@@ -282,7 +299,7 @@ static maelys_datalog_status_t human_premise(explanation_text_t *out,
     case MAELYS_DATALOG_EXPLANATION_PREMISE_POSITIVE_FACT:
         human_atom(out, &p->atom); human_origin(out, p->origin); break;
     case MAELYS_DATALOG_EXPLANATION_PREMISE_NEGATED_ABSENCE:
-        sentence(out, "No matching fact: "); human_atom(out, &p->atom); break;
+        sentence(out, "Required absence confirmed: "); human_atom(out, &p->atom); break;
     case MAELYS_DATALOG_EXPLANATION_PREMISE_COMPARISON_TRUE:
         sentence(out, "The comparison holds: "); human_comparison(out, p->op, &p->lhs, &p->rhs); append(out, "."); break;
     case MAELYS_DATALOG_EXPLANATION_PREMISE_FILTER_TRUE:
@@ -293,7 +310,9 @@ static maelys_datalog_status_t human_premise(explanation_text_t *out,
     case MAELYS_DATALOG_EXPLANATION_PREMISE_SUM: {
         static const char *const labels[] = {"The count condition holds for ", "The minimum condition holds for ", "The maximum condition holds for ", "The sum condition holds for "};
         sentence(out, labels[p->kind - MAELYS_DATALOG_EXPLANATION_PREMISE_COUNT]);
-        human_atom(out, &p->atom); break;
+        human_atom(out, &p->atom);
+        sentence(out, " Observed value: "); number(out, p->aggregate_value); append(out, ".");
+        break;
     }
     default: return MAELYS_DATALOG_STATUS_UNSUPPORTED;
     }
@@ -303,17 +322,19 @@ static maelys_datalog_status_t human_obstacle(explanation_text_t *out,
     const maelys_datalog_explanation_obstacle_view_t *o) {
     sentence(out, "\nRule "); number(out, o->rule_id); sentence(out, " cannot derive ");
     human_fact(out, &o->target); append(out, "\n");
-    out->rule_id = o->rule_id;
-    if (o->bound_variable_mask) {
-        sentence(out, "  With "); int first = 1;
-        for (unsigned n = 0; n < MAELYS_DATALOG_IR_MAX_VARIABLES; ++n) {
-            if (!(o->bound_variable_mask & (UINT32_C(1) << n))) continue;
-            if (!first) append(out, ", ");
-            first = 0;
-            variable(out, n); append(out, " = "); human_value(out, &o->substitution[n]);
-        }
-        append(out, ".\n");
+    if (o->depth) {
+        sentence(out, "  Diagnostic depth: "); number(out, o->depth); append(out, ".\n");
     }
+    out->rule_id = o->rule_id;
+    int first = 1;
+    for (unsigned n = 0; n < MAELYS_DATALOG_IR_MAX_VARIABLES; ++n) {
+        if (local_variable(n) || !(o->bound_variable_mask & (UINT32_C(1) << n))) continue;
+        if (first) sentence(out, "  With ");
+        else append(out, ", ");
+        first = 0;
+        variable(out, n); append(out, " = "); human_value(out, &o->substitution[n]);
+    }
+    if (!first) append(out, ".\n");
     for (size_t n = 0; n < o->support_count; ++n) {
         sentence(out, "  Already satisfied: "); human_fact(out, &o->supports[n].fact);
         human_origin(out, o->supports[n].origin); append(out, "\n");
@@ -334,9 +355,16 @@ static maelys_datalog_status_t human_obstacle(explanation_text_t *out,
     case MAELYS_DATALOG_WHY_FALSE_OBSTACLE_MIN_MISMATCH:
     case MAELYS_DATALOG_WHY_FALSE_OBSTACLE_MAX_MISMATCH:
     case MAELYS_DATALOG_WHY_FALSE_OBSTACLE_SUM_MISMATCH: {
-        static const char *const labels[] = {"The number of matching facts differs from the requested value: ", "The minimum differs from the requested value: ", "The maximum differs from the requested value: ", "The sum differs from the requested value: "};
+        static const char *const labels[] = {"The count of distinct projected values differs from the requested value: ", "The minimum differs from the requested value: ", "The maximum differs from the requested value: ", "The sum differs from the requested value: "};
         sentence(out, labels[o->obstacle_kind - MAELYS_DATALOG_WHY_FALSE_OBSTACLE_COUNT_MISMATCH]);
-        human_atom(out, &o->pattern); break;
+        human_atom(out, &o->pattern);
+        if (o->lhs.kind == MAELYS_DATALOG_VALUE_INTEGER &&
+            o->rhs.kind == MAELYS_DATALOG_VALUE_INTEGER) {
+            sentence(out, " Observed "); human_value(out, &o->lhs);
+            sentence(out, "; expected "); human_value(out, &o->rhs);
+            append(out, ".");
+        }
+        break;
     }
     case MAELYS_DATALOG_WHY_FALSE_OBSTACLE_MIN_EMPTY:
     case MAELYS_DATALOG_WHY_FALSE_OBSTACLE_MAX_EMPTY:
@@ -387,8 +415,29 @@ maelys_datalog_status_t datalog_cli_explanation_text(const maelys_cli_context_t 
     }
     if (info.truncated) {
         sentence(&out, "\nThe explanation is incomplete: an exploration limit was reached.\n");
-        if (info.kind == MAELYS_DATALOG_EXPLAIN_FALSE && !info.found)
+        if (info.kind == MAELYS_DATALOG_EXPLAIN_FALSE && !info.found) {
+            static const struct { unsigned bit; const char *label; } limits[] = {
+                {MAELYS_DATALOG_WHY_FALSE_LIMIT_CANDIDATE_RULES, "candidate rules"},
+                {MAELYS_DATALOG_WHY_FALSE_LIMIT_SUBSTITUTIONS, "substitutions"},
+                {MAELYS_DATALOG_WHY_FALSE_LIMIT_DEPTH, "depth"},
+                {MAELYS_DATALOG_WHY_FALSE_LIMIT_DIAGNOSTICS, "diagnostics"},
+                {MAELYS_DATALOG_WHY_FALSE_LIMIT_FILTER_COST, "filter cost"},
+            };
+            const char *separator = translated(&out, "Limits reached: ");
+            for (size_t i = 0; i < sizeof limits / sizeof limits[0]; ++i) {
+                if (!(info.limit_hits & limits[i].bit)) continue;
+                append(&out, separator);
+                sentence(&out, limits[i].label);
+                separator = ", ";
+            }
+            if (strcmp(separator, ", ") == 0) append(&out, ".\n");
+            sentence(&out, "Exploration counts: ");
+            sentence(&out, "candidate rules"); append(&out, "="); number(&out, info.candidate_rule_count);
+            append(&out, ", "); sentence(&out, "substitutions"); append(&out, "="); number(&out, info.substitution_count);
+            append(&out, ", "); sentence(&out, "diagnostics"); append(&out, "="); number(&out, info.diagnostic_count);
+            append(&out, ".\n");
             sentence(&out, "This does not prove that the fact cannot be derived.\n");
+        }
     }
     if (out.failed) {rc = MAELYS_DATALOG_STATUS_INTERNAL; goto fail;}
     *text = out.data; return MAELYS_DATALOG_STATUS_OK;

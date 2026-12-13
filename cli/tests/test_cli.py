@@ -673,9 +673,11 @@ def structured_cases():
                            {"name": "enabled", "arity": 1, "role": "policy_fact"},
                            {"name": "seen", "arity": 1, "role": "idb", "query": True}]}
         domain = temporary_file(temp, "domain.json", json.dumps(declaration))
+        policy = pathlib.Path(temp) / "policy.dl"
+        facts = pathlib.Path(temp) / "facts.dl"
         def explain(source, inputs, why, term):
-            policy = temporary_file(temp, "policy.dl", source)
-            facts = temporary_file(temp, "facts.dl", inputs)
+            policy.write_text(source)
+            facts.write_text(inputs)
             result = run("explain", "--domain", domain, "--facts", facts, "--why", why,
                          policy, "seen", "--", term)
             assert text("explain", "--domain", domain, "--facts", facts, "--why", why,
@@ -693,6 +695,9 @@ def structured_cases():
         assert comparison == {"operator": "greater-or-equal", "lhs": {"kind": "integer", "value": 3},
                               "rhs": {"kind": "integer", "value": 2}}
         assert any(p["kind"] == "negated-absence" for p in premises)
+        args = ("--domain", domain, "--facts", facts, "--why", "true", policy, "seen", "3")
+        assert "Required absence confirmed: blocked(3)." in text("explain", *args)
+        assert "Absence requise confirmée : blocked(3)." in text("explain", *args, "--lang", "fr")
         assert any(p.get("atom", {}).get("terms") == [{"kind": "boolean", "value": True}]
                    for p in premises)
         low = explain(source, inputs, "false", "1")["structure"]
@@ -716,8 +721,20 @@ def structured_cases():
             present = explain(aggregate_source, "seed(1). seed(3).", "true", str(expected))
             assert present["structure"]["query"]["terms"] == [{"kind": "integer", "value": expected}]
             assert any(p["kind"] == op for step in present["structure"]["steps"] for p in step["premises"])
+            args = ("--domain", domain, "--facts", facts, "--why", "true",
+                    policy, "seen", str(expected))
+            assert f"Observed value: {expected}." in text("explain", *args)
+            assert f"Valeur observée : {expected}." in text("explain", *args, "--lang", "fr")
+            premise = next(p for step in present["structure"]["steps"] for p in step["premises"] if p["kind"] == op)
+            assert premise["atom"]["terms"] == [{"kind": "variable", "value": 23, "name": "X"}]
             absent = explain(aggregate_source, "seed(1). seed(3).", "false", "9")["structure"]
             assert any(o["kind"] == op + "-mismatch" for o in absent["obstacles"])
+            args = ("--domain", domain, "--facts", facts, "--why", "false", policy, "seen", "9")
+            assert f"Observed {expected}; expected 9." in text("explain", *args)
+            assert f"Valeur observée : {expected}. Valeur attendue : 9." in text(
+                "explain", *args, "--lang", "fr")
+            if op == "count":
+                assert "distinct projected values" in text("explain", *args)
         for op in ("min", "max"):
             empty = explain(f"seen(N) :- {op}(X, seed(X), N).", "", "false", "9")["structure"]
             assert any(o["kind"] == op + "-empty" for o in empty["obstacles"])
@@ -729,6 +746,11 @@ def structured_cases():
                             'seed("alice").', "false", '"alice"')
         assert truncated["structure"]["truncated"] and truncated["structure"]["status"] == "truncated"
         assert truncated["structure"]["limits"] and "status=truncated" in truncated["document"]
+        args = ("--domain", domain, "--facts", facts, "--why", "false", policy, "seen", '\"alice\"')
+        output = text("explain", *args)
+        for label in ("Exploration counts:", "diagnostics", "This does not prove"):
+            assert label in output
+        assert "Use --raw for the original document" in " ".join(text("help", "explain").split())
 
 
 if __name__ == "__main__":

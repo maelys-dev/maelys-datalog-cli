@@ -10,10 +10,11 @@ All three representations come from the same prepared explanation and retained
 result; the CLI does not parse the text document to reconstruct proof records.
 Variable IDs are rule-local identifiers, not a mapping to letters A–Z. Text
 shows a variable's source spelling when the SDK returns it through
-`maelys_datalog_program_rule_variable_name` (SDK 0.27.0), and otherwise `?N`,
-matching the raw SDK document: anonymous variables, and names the SDK did not
-retain. A numeric ID is never decoded into a name.
-JSON variable IDs and the raw SDK document do not change.
+`maelys_datalog_program_rule_variable_name` (SDK 0.27.0). Text omits local
+existential bindings and renders these variables as `_` in patterns. A named
+variable whose spelling the SDK omitted keeps its `?N` reference. JSON
+bindings and variable terms in patterns also carry the optional `name` when
+the SDK returns one. JSON variable IDs and the raw document do not change.
 
 A truncated absence explanation is explicitly incomplete and never presented as
 proof that no derivation exists.
@@ -43,8 +44,20 @@ bounded engine exploration, not time or memory measurements.
 
 Step indices, variable IDs, normalized rule IDs and filter program indices
 belong to the current explanation/program. They are not durable identifiers
-across policy edits or SDK releases. An origin of `not-applicable` conveys no
-fact origin, rather than implying a missing EDB or policy fact.
+across policy edits or SDK releases. The JSON names correspond to the SDK document as follows.
+
+| SDK document | JSON |
+| --- | --- |
+| `origin=none` | `origin: "not-applicable"` |
+| `kind=positive` | `kind: "positive-fact"` |
+
+| `limitHits` bit | Entry in `limits` |
+| --- | --- |
+| 1 | `candidate-rules` |
+| 2 | `substitutions` |
+| 4 | `depth` |
+| 8 | `diagnostics` |
+| 16 | `filter-cost` |
 
 The CLI reserves one caller-owned arena for the requested kind before solving.
 It keeps that arena and the result alive through text rendering and structured

@@ -99,8 +99,9 @@ messages and hints are translated for human text; the SDK diagnostic in JSON
 and engine explanation documents in JSON are preserved verbatim. Default
 `explain` text presents facts, variable bindings and obstacles in readable English
 or French. Named variables appear with their source spelling (`User`, `R`), read
-from the SDK (0.27.0 or later); a variable the SDK does not name, such as an
-anonymous `_`, keeps its rule-local `?N` identifier.
+from the SDK (0.27.0 or later). Anonymous variables appear as `_` in patterns
+and are omitted from binding lists. If the SDK omits a named variable’s source
+spelling, text retains its rule-local `?N` reference.
 `explain --raw` prints the original SDK document for inspection.
 Both English and French manuals are installed.
 

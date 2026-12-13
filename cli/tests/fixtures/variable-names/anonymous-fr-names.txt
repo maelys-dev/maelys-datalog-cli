@@ -1,8 +1,9 @@
 Le fait n’est pas déduit : can_deliver("Mallory").
 
 La règle 1 ne peut pas déduire allow("Mallory", "billing:read").
+  Profondeur du diagnostic : 1.
   Avec User = "Mallory".
-  Aucun fait ne correspond à right("Mallory", ?26).
+  Aucun fait ne correspond à right("Mallory", _).
 
 La règle 2 ne peut pas déduire can_deliver("Mallory").
   Avec User = "Mallory".

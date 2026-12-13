@@ -2,6 +2,12 @@
 
 All notable changes to `maelys-datalog-cli` are documented here.
 
+## Unreleased
+
+- Show observed aggregate values, confirmed absences, exploration limits and
+  diagnostic depth in English and French explanations. Omit anonymous
+  bindings in text and include retained variable names in structured JSON.
+
 ## 0.6.0 — 2026-10-27
 
 - Show source variable names in human explanations (`User`, `Resource`, `U`),

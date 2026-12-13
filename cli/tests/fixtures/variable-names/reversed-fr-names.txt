@@ -1,6 +1,7 @@
 Le fait n’est pas déduit : can_deliver("Mallory").
 
 La règle 1 ne peut pas déduire allow("billing:read", "Mallory").
+  Profondeur du diagnostic : 1.
   Avec Resource = "billing:read", User = "Mallory".
   Aucun fait ne correspond à right("Mallory", "billing:read").
 

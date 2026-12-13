@@ -987,15 +987,14 @@ static int command_explain(maelys_cli_context_t *context) {
     (void)maelys_cli_json_key(&json, "structure");
     maelys_datalog_fact_t query = {.predicate = predicate->name, .arity = term_count};
     memcpy(query.terms, terms, term_count * sizeof terms[0]);
-    rc = datalog_cli_explanation_json(&json, state.explanation, &query);
+    const maelys_datalog_program_t *program = NULL;
+    rc = maelys_datalog_session_program(state.session, &program);
+    if (rc == MAELYS_DATALOG_STATUS_OK)
+        rc = datalog_cli_explanation_json(&json, state.explanation, program, &query);
     char *human = NULL;
     if (rc == MAELYS_DATALOG_STATUS_OK && context->invocation->format == MAELYS_CLI_FORMAT_TEXT &&
         !maelys_cli_flag(context, "raw")) {
-        /* The session's program view names the variables the SDK retained. */
-        const maelys_datalog_program_t *program = NULL;
-        rc = maelys_datalog_session_program(state.session, &program);
-        if (rc == MAELYS_DATALOG_STATUS_OK)
-            rc = datalog_cli_explanation_text(context, state.explanation, program, &query, &human);
+        rc = datalog_cli_explanation_text(context, state.explanation, program, &query, &human);
     }
     for (size_t i = 0; i < term_count; ++i) free(owned[i]);
     if (rc != MAELYS_DATALOG_STATUS_OK) {
@@ -1041,10 +1040,10 @@ static const maelys_cli_option_t solve_options[] = {
     {MAELYS_CLI_UNSIGNED("work-limit", "N", "Positive cooperative work budget; unsupported by the reference backend. Omit for no limit.", 1u, 0u)},
 };
 static const maelys_cli_option_t explain_options[] = {
-    {MAELYS_CLI_FLAG("raw", "Print the SDK explanation document verbatim in text format; JSON always includes it.")},
+    {MAELYS_CLI_FLAG("raw", "Use --raw for the original document. --field document escapes newlines in text and is unavailable with --format json.")},
     {MAELYS_CLI_PATH("domain", "FILE", "JSON file declaring the domain, predicates and atoms."), .required = 1},
     {MAELYS_CLI_PATH("facts", "FILE", "Datalog file containing input facts (EDB); rules are not accepted."), .required = 1},
-    {MAELYS_CLI_CHOICE("why", "true: explain a derivation; false: explain an absent fact. Text is readable prose; JSON retains the SDK document and typed structure.", why_choices), .required = 1},
+    {MAELYS_CLI_CHOICE("why", "true: explain a derivation; false: explain an absent fact. Text is readable prose; JSON retains the SDK document and typed structure. JSON maps origin=none to not-applicable and kind=positive to positive-fact. The limitHits bits 1, 2, 4, 8 and 16 mean candidate rules, substitutions, depth, diagnostics and filter cost, respectively.", why_choices), .required = 1},
     {MAELYS_CLI_STRING("policy-id", "ID", "Identifier for the source policy (default: cli).")},
     {MAELYS_CLI_UNSIGNED("work-limit", "N", "Positive cooperative work budget; unsupported by the reference backend. Omit for no limit.", 1u, 0u)},
 };

@@ -1,7 +1,7 @@
 The fact is not derived: can_deliver("Mallory").
 
 Rule 1 cannot derive allow("Mallory", "billing:read").
-  With ?26 = "Mallory".
+  Diagnostic depth: 1.
   Already satisfied: request("Mallory", "billing:read"). (input fact)
   No matching fact for right("Mallory", "billing:read").
 
