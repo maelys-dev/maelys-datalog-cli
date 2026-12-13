@@ -102,7 +102,7 @@ def help_catalog():
         assert command["id"] in help_data["commands"]
         assert command["usage"].startswith(" ".join(command["pattern"]))
         assert help_data["text"].strip() == page.strip()
-        if command["id"] in {"solve", "fingerprint", "explain"}:
+        if command["id"] in {"solve", "explain"}:
             assert command["input"]["operands"][0]["required"]
         assert command["examples"]
         for example in command["examples"]:
@@ -134,9 +134,10 @@ def catalog_examples():
 
 
 def diagnostic_details():
-    for command, options in [("fingerprint", ()), ("solve", ("--facts", "missing.dl"))]:
-        error = run(command, "--domain", "missing.json", *options, exit_code=1)
-        assert error["code"] == "VALIDATION_FAILED"
+    error = run("fingerprint", exit_code=1)
+    assert error["code"] == "VALIDATION_FAILED"
+    error = run("solve", "--domain", "missing.json", "--facts", "missing.dl", exit_code=1)
+    assert error["code"] == "VALIDATION_FAILED"
     domain, policy, facts = (FIXTURE / ("rbac." + suffix) for suffix in
                             ("domain.json", "dl", "facts.dl"))
     missing = run("solve", "--domain", domain, "--facts", "missing-facts.dl", policy, exit_code=1)
@@ -834,8 +835,55 @@ def course_diagnostics():
         assert "solve_comparison_type_error" in text("solve", *args, exit_code=1)
 
 
+def course_commands():
+    rbac = FIXTURE / "rbac.domain.json"
+    typed = FIXTURE / "typed.domain.json"
+    manifest = FIXTURE / "examples.manifest.json"
+    args = ("--domain", rbac, "--domain", typed, "--manifest", manifest)
+    result = run("fingerprint", *args)
+    inspection = run("inspect", *args)
+    assert result["policyFingerprint"] == inspection["policyFingerprint"]
+    assert result["policies"] == [
+        {key: record[key] for key in ("policyId", "programFingerprint")}
+        for record in inspection["policies"]
+    ]
+    assert result["policyFingerprint"] in text("fingerprint", *args)
+    for policy in result["policies"]:
+        assert policy["policyId"] in text("fingerprint", *args)
+        assert policy["programFingerprint"] in text("fingerprint", *args)
+
+    policy = FIXTURE / "rbac.dl"
+    facts = FIXTURE / "rbac.facts.dl"
+    output = text("inspect", "--domain", rbac, policy)
+    assert "No facts are loaded or derived during inspection." in output
+    assert "compiled program" in " ".join(text("help", "queries").split())
+    with tempfile.TemporaryDirectory() as temp:
+        first = temporary_file(temp, "first.dl", "")
+        second = temporary_file(temp, "second.dl", facts.read_text())
+        args = ("--domain", rbac, "--facts", first, "--facts", second, policy)
+        combined = ("--domain", rbac, "--facts", facts, policy)
+        assert run("solve", *args) == run("solve", *combined)
+        assert run("explain", *args, "--why", "true", "can_deliver", '"Leela"') == run(
+            "explain", *combined, "--why", "true", "can_deliver", '"Leela"')
+
+        first.write_text(facts.read_text())
+        second.write_text("broken(")
+        error = run("solve", *args, exit_code=1)
+        assert error["issues"][0]["path"] == str(second)
+        assert error["x-datalog"]["line"] == 1
+        assert error["x-datalog"]["index"] > 0
+
+        limit = run("inspect", "--domain", rbac, policy)["policies"][0]["programLimits"]["inputFacts"]
+        first.write_text('request("Leela", "billing:read").\n' * limit)
+        second.write_text('request("Leela", "billing:read").\n')
+        error = run("solve", *args, exit_code=1)
+        assert error["issues"][0]["path"] == str(second)
+        assert error["x-datalog"]["index"] == limit
+
+
 if __name__ == "__main__":
     course_diagnostics()
+    course_commands()
     basic()
     inspection()
     structured_explanations()

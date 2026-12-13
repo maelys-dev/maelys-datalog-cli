@@ -1169,13 +1169,25 @@
           "pattern": [
             "queries"
           ],
-          "purpose": "List the predicates each policy allows you to query. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
+          "purpose": "List authorized predicates in compiled program order. The manifest filters this list. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
           "usage": "queries [POLICY] --domain FILE... [--manifest FILE] [--policy-id ID] [--allow-test-only] [--allow-undeclared-policy-atoms]"
         },
         {
           "available": true,
           "effect": "read",
           "examples": [
+            {
+              "summary": "Show the set fingerprint and the two compiled program fingerprints.",
+              "words": [
+                "fingerprint",
+                "--domain",
+                "cli/tests/fixtures/rbac.domain.json",
+                "--domain",
+                "cli/tests/fixtures/typed.domain.json",
+                "--manifest",
+                "cli/tests/fixtures/examples.manifest.json"
+              ]
+            },
             {
               "summary": "Show the RBAC policy and execution fingerprints.",
               "words": [
@@ -1195,12 +1207,27 @@
           "hidden": false,
           "id": "fingerprint",
           "input": {
-            "constraints": [],
+            "constraints": [
+              {
+                "kind": "requires",
+                "options": [
+                  "--allow-test-only",
+                  "--manifest"
+                ]
+              },
+              {
+                "kind": "requires",
+                "options": [
+                  "--allow-undeclared-policy-atoms",
+                  "--manifest"
+                ]
+              }
+            ],
             "operands": [
               {
                 "name": "POLICY",
-                "required": true,
-                "summary": "Datalog source file. Example paths are relative to the maelys-datalog-cli source checkout.",
+                "required": false,
+                "summary": "Datalog source file; omit only with --manifest. Example paths are relative to the maelys-datalog-cli source checkout.",
                 "variadic": false
               }
             ],
@@ -1212,10 +1239,22 @@
                 },
                 "conflictsWith": [],
                 "long": "--domain",
-                "repeatable": false,
+                "repeatable": true,
                 "required": true,
                 "requires": [],
                 "summary": "JSON file declaring the domain, predicates and atoms."
+              },
+              {
+                "argument": {
+                  "name": "FILE",
+                  "type": "path"
+                },
+                "conflictsWith": [],
+                "long": "--manifest",
+                "repeatable": false,
+                "required": false,
+                "requires": [],
+                "summary": "Load a policy set instead of POLICY. Repeat --domain for each domain used by the manifest."
               },
               {
                 "argument": {
@@ -1227,7 +1266,27 @@
                 "repeatable": false,
                 "required": false,
                 "requires": [],
-                "summary": "Identifier for the source policy (default: cli)."
+                "summary": "The policy identifier is part of its fingerprint (default: cli)."
+              },
+              {
+                "conflictsWith": [],
+                "long": "--allow-test-only",
+                "repeatable": false,
+                "required": false,
+                "requires": [
+                  "--manifest"
+                ],
+                "summary": "Allow manifest entries marked test-only."
+              },
+              {
+                "conflictsWith": [],
+                "long": "--allow-undeclared-policy-atoms",
+                "repeatable": false,
+                "required": false,
+                "requires": [
+                  "--manifest"
+                ],
+                "summary": "Allow manifest policies to use atoms absent from the domain declaration."
               },
               {
                 "argument": {
@@ -1244,16 +1303,49 @@
               }
             ],
             "passthrough": false,
-            "synopsis": "fingerprint POLICY --domain FILE [--policy-id ID] [--work-limit N]"
+            "synopsis": "fingerprint [POLICY] --domain FILE... [--manifest FILE] [--policy-id ID] [--allow-test-only] [--allow-undeclared-policy-atoms] [--work-limit N]"
           },
           "outputMode": "json-envelope",
           "outputSchema": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "additionalProperties": false,
+            "oneOf": [
+              {
+                "required": [
+                  "executionFingerprint"
+                ]
+              },
+              {
+                "required": [
+                  "policies"
+                ]
+              }
+            ],
             "properties": {
               "executionFingerprint": {
                 "pattern": "^[0-9a-f]{64}$",
                 "type": "string"
+              },
+              "policies": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "policyId": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "programFingerprint": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "policyId",
+                    "programFingerprint"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
               },
               "policyFingerprint": {
                 "pattern": "^[0-9a-f]{64}$",
@@ -1261,16 +1353,15 @@
               }
             },
             "required": [
-              "policyFingerprint",
-              "executionFingerprint"
+              "policyFingerprint"
             ],
             "type": "object"
           },
           "pattern": [
             "fingerprint"
           ],
-          "purpose": "Show the policy fingerprint and its configured execution fingerprint. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
-          "usage": "fingerprint POLICY --domain FILE [--policy-id ID] [--work-limit N]"
+          "purpose": "Show source policy and execution fingerprints, or the manifest set and its compiled program fingerprints. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
+          "usage": "fingerprint [POLICY] --domain FILE... [--manifest FILE] [--policy-id ID] [--allow-test-only] [--allow-undeclared-policy-atoms] [--work-limit N]"
         },
         {
           "available": true,
@@ -1339,10 +1430,10 @@
                 },
                 "conflictsWith": [],
                 "long": "--facts",
-                "repeatable": false,
+                "repeatable": true,
                 "required": true,
                 "requires": [],
-                "summary": "Datalog file containing input facts (EDB); rules are not accepted."
+                "summary": "Read input facts (EDB), without rules. Repeat to read files in order within the same total limits."
               },
               {
                 "argument": {
@@ -1383,7 +1474,7 @@
               }
             ],
             "passthrough": false,
-            "synopsis": "solve POLICY --domain FILE --facts FILE [--policy-id ID] [--query PRED[/ARITY]...] [--work-limit N]"
+            "synopsis": "solve POLICY --domain FILE --facts FILE... [--policy-id ID] [--query PRED[/ARITY]...] [--work-limit N]"
           },
           "outputMode": "json-envelope",
           "outputSchema": {
@@ -1593,7 +1684,7 @@
             "solve"
           ],
           "purpose": "Evaluate a policy with input facts and print query results. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
-          "usage": "solve POLICY --domain FILE --facts FILE [--policy-id ID] [--query PRED[/ARITY]...] [--work-limit N]"
+          "usage": "solve POLICY --domain FILE --facts FILE... [--policy-id ID] [--query PRED[/ARITY]...] [--work-limit N]"
         },
         {
           "available": true,
@@ -1735,10 +1826,10 @@
                 },
                 "conflictsWith": [],
                 "long": "--facts",
-                "repeatable": false,
+                "repeatable": true,
                 "required": true,
                 "requires": [],
-                "summary": "Datalog file containing input facts (EDB); rules are not accepted."
+                "summary": "Read input facts (EDB), without rules. Repeat to read files in order within the same total limits."
               },
               {
                 "argument": {
@@ -1783,7 +1874,7 @@
               }
             ],
             "passthrough": false,
-            "synopsis": "explain POLICY PREDICATE [TERMS...] --domain FILE --facts FILE --why true|false [--raw] [--policy-id ID] [--work-limit N]"
+            "synopsis": "explain POLICY PREDICATE [TERMS...] --domain FILE --facts FILE... --why true|false [--raw] [--policy-id ID] [--work-limit N]"
           },
           "outputMode": "json-envelope",
           "outputSchema": {
@@ -2372,7 +2463,7 @@
             "explain"
           ],
           "purpose": "Evaluate a policy and explain why a fact is present or absent. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
-          "usage": "explain POLICY PREDICATE [TERMS...] --domain FILE --facts FILE --why true|false [--raw] [--policy-id ID] [--work-limit N]"
+          "usage": "explain POLICY PREDICATE [TERMS...] --domain FILE --facts FILE... --why true|false [--raw] [--policy-id ID] [--work-limit N]"
         }
       ],
       "contract": "agent-cli/v2",
@@ -2550,7 +2641,7 @@
             "\nHint: ": "\nConseil : ",
             "\nRule ": "\nLa r\u00e8gle ",
             "\nThe explanation is incomplete: an exploration limit was reached.\n": "\nL\u2019explication est incompl\u00e8te : une limite d\u2019exploration a \u00e9t\u00e9 atteinte.\n",
-            "  %zu predicates, %zu policy facts, %zu rules\n  program limits: input=%zu, derived=%zu, per predicate=%zu\n  inspection capacity: input=%zu, derived=%zu, symbols=%zu, text bytes=%zu\n": "  %zu pr\u00e9dicats, %zu faits de politique, %zu r\u00e8gles\n  limites du programme : entr\u00e9e=%zu, d\u00e9riv\u00e9s=%zu, par pr\u00e9dicat=%zu\n  capacit\u00e9s d\u2019inspection : entr\u00e9e=%zu, d\u00e9riv\u00e9s=%zu, symboles=%zu, octets de texte=%zu\n",
+            "  %zu predicates, %zu policy facts, %zu rules\n  program limits: input=%zu, derived=%zu, per predicate=%zu\n  inspection capacity: symbols=%zu, text bytes=%zu\n  No facts are loaded or derived during inspection.\n": "  %zu pr\u00e9dicats, %zu faits de politique, %zu r\u00e8gles\n  limites du programme : entr\u00e9e=%zu, d\u00e9riv\u00e9s=%zu, par pr\u00e9dicat=%zu\n  capacit\u00e9s d\u2019inspection : symboles=%zu, octets de texte=%zu\n  L\u2019inspection ne charge ni ne d\u00e9duit de faits.\n",
             "  (no authorized queries)\n": "  (aucune requ\u00eate autoris\u00e9e)\n",
             "  (none)\n": "  (aucun fait)\n",
             "  Already satisfied: ": "  D\u00e9j\u00e0 satisfait : ",
@@ -2571,11 +2662,11 @@
             "%s/%zu (%zu facts):\n": "%s/%zu (%zu faits) :\n",
             "--manifest conflicts with an inline policy operand or --policy-id": "--manifest est incompatible avec une politique autonome ou --policy-id",
             "--work-limit requires WORK_LIMIT capability; the reference backend does not support a nonzero work limit": "--work-limit n\u00e9cessite la capacit\u00e9 WORK_LIMIT ; le backend de r\u00e9f\u00e9rence ne prend pas en charge une limite non nulle",
+            "--work-limit requires a source policy.": "--work-limit exige une politique source.",
             "; expected ": ". Valeur attendue : ",
             "Allow manifest entries marked test-only.": "Autoriser les entr\u00e9es du manifeste marqu\u00e9es comme r\u00e9serv\u00e9es aux tests.",
             "Allow manifest policies to use atoms absent from the domain declaration.": "Autoriser les politiques du manifeste \u00e0 utiliser des atomes absents de la d\u00e9claration du domaine.",
             "Authorized predicate name, optionally followed by /ARITY.": "Nom d\u2019un pr\u00e9dicat autoris\u00e9, \u00e9ventuellement suivi de /ARITY.",
-            "Datalog file containing input facts (EDB); rules are not accepted.": "Fichier Datalog contenant les faits d\u2019entr\u00e9e (EDB) ; les r\u00e8gles ne sont pas accept\u00e9es.",
             "Datalog source file. Example paths are relative to the maelys-datalog-cli source checkout.": "Fichier source Datalog. Les chemins des exemples sont relatifs \u00e0 la racine du d\u00e9p\u00f4t maelys-datalog-cli.",
             "Datalog source file; omit only with --manifest. Example paths are relative to the maelys-datalog-cli source checkout.": "Fichier source Datalog ; \u00e0 omettre uniquement avec --manifest. Les chemins des exemples sont relatifs \u00e0 la racine du d\u00e9p\u00f4t maelys-datalog-cli.",
             "Evaluate a policy and explain why a fact is present or absent. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "\u00c9valuer une politique et expliquer pourquoi un fait est pr\u00e9sent ou absent. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
@@ -2591,8 +2682,8 @@
             "Inspect the enabled policies of a multi-domain manifest.": "Inspecter les politiques actives d\u2019un manifeste multi-domaines.",
             "JSON file declaring the domain, predicates and atoms.": "Fichier JSON d\u00e9clarant le domaine, ses pr\u00e9dicats et ses atomes.",
             "Limits reached: ": "Limites atteintes : ",
+            "List authorized predicates in compiled program order. The manifest filters this list. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "Lister les pr\u00e9dicats autoris\u00e9s dans l\u2019ordre du programme compil\u00e9. Le manifeste filtre cette liste. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
             "List the RBAC policy authorized queries.": "Lister les requ\u00eates autoris\u00e9es de la politique RBAC.",
-            "List the predicates each policy allows you to query. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "Lister les pr\u00e9dicats que chaque politique autorise \u00e0 interroger. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
             "Load a policy set instead of POLICY. Repeat --domain for each domain used by the manifest.": "Charger un ensemble de politiques \u00e0 la place de POLICY. R\u00e9p\u00e9ter --domain pour chaque domaine utilis\u00e9 par le manifeste.",
             "Manifest file entries are relative to the manifest directory.": "Les chemins file sont relatifs au dossier du manifeste.",
             "NUL byte in policy source": "octet NUL dans la source de la politique",
@@ -2603,16 +2694,19 @@
             "No query predicates declared.\n": "Aucun pr\u00e9dicat interrogeable d\u00e9clar\u00e9.\n",
             "No rule can derive this fact.\n": "Aucune r\u00e8gle ne peut d\u00e9duire ce fait.\n",
             "One argument per term: an int64, true, false or a double-quoted symbol. Preserve the symbol quotes with shell quoting, e.g. '\"Leela\"'. Omit terms only for a predicate of arity zero.": "Un argument par terme : entier int64, true, false ou symbole entre guillemets doubles. Prot\u00e9ger ces guillemets dans le shell, par exemple '\"Leela\"'. Omettre les termes uniquement pour un pr\u00e9dicat d\u2019arit\u00e9 z\u00e9ro.",
+            "Policy set fingerprint: ": "Empreinte de l\u2019ensemble de politiques : ",
             "Policy valid.": "Politique valide.",
             "Positive cooperative work budget; unsupported by the reference backend. Omit for no limit.": "Budget coop\u00e9ratif de travail strictement positif, non pris en charge par le backend de r\u00e9f\u00e9rence. Omettre cette option pour ne pas fixer de limite.",
             "Query the symbol \"Leela\"; keep its double quotes inside one shell argument.": "Interroger le symbole \"Leela\" ; conserver ses guillemets doubles dans un seul argument du shell.",
+            "Read input facts (EDB), without rules. Repeat to read files in order within the same total limits.": "Lire les faits d\u2019entr\u00e9e (EDB), sans r\u00e8gles. R\u00e9p\u00e9ter l\u2019option pour lire les fichiers dans l\u2019ordre avec les m\u00eames limites au total.",
             "Recursion has no supporting fact to start from: ": "La r\u00e9cursion n\u2019a aucun fait de d\u00e9part : ",
             "Required absence confirmed: ": "Absence requise confirm\u00e9e : ",
             "Select results by predicate name or name/arity. Repeat to select several; defaults to all authorized queries.": "S\u00e9lectionner les r\u00e9sultats par nom de pr\u00e9dicat ou nom/arit\u00e9. R\u00e9p\u00e9ter pour en s\u00e9lectionner plusieurs ; par d\u00e9faut, toutes les requ\u00eates autoris\u00e9es.",
             "Show compiled policy statistics, limits and authorized queries without solving. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "Afficher les statistiques, les limites et les requ\u00eates autoris\u00e9es des politiques compil\u00e9es, sans les ex\u00e9cuter. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
             "Show only can_deliver/1 results.": "Afficher uniquement les r\u00e9sultats de can_deliver/1.",
+            "Show source policy and execution fingerprints, or the manifest set and its compiled program fingerprints. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "Afficher les empreintes de la politique source et de son ex\u00e9cution, ou celles de l\u2019ensemble du manifeste et de ses programmes compil\u00e9s. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
             "Show the RBAC policy and execution fingerprints.": "Afficher les empreintes de la politique RBAC et de son ex\u00e9cution.",
-            "Show the policy fingerprint and its configured execution fingerprint. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "Afficher les empreintes de la politique et de sa configuration d\u2019ex\u00e9cution. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
+            "Show the set fingerprint and the two compiled program fingerprints.": "Afficher l\u2019empreinte de l\u2019ensemble et celles de ses deux programmes compil\u00e9s.",
             "The comparison fails: ": "La comparaison \u00e9choue : ",
             "The comparison holds: ": "La comparaison est satisfaite : ",
             "The count condition holds for ": "La condition de comptage est satisfaite pour ",
@@ -2628,6 +2722,7 @@
             "The minimum condition holds for ": "La condition de minimum est satisfaite pour ",
             "The minimum differs from the requested value: ": "Le minimum diff\u00e8re de la valeur demand\u00e9e : ",
             "The minimum has no matching input fact: ": "Le minimum n\u2019a aucun fait d\u2019entr\u00e9e correspondant : ",
+            "The policy identifier is part of its fingerprint (default: cli).": "L\u2019identifiant de politique entre dans son empreinte (par d\u00e9faut : cli).",
             "The sum condition holds for ": "La condition de somme est satisfaite pour ",
             "The sum differs from the requested value: ": "La somme diff\u00e8re de la valeur demand\u00e9e : ",
             "This does not prove that the fact cannot be derived.\n": "Cela ne prouve pas que le fait ne peut pas \u00eatre d\u00e9duit.\n",
@@ -2674,6 +2769,7 @@
             "facts file not found: %s": "fichier de faits introuvable : %s",
             "filter cost": "co\u00fbt des filtres",
             "fingerprint output unavailable": "sortie des empreintes indisponible",
+            "input facts text exceeds 16 MiB in total": "le texte des faits d\u2019entr\u00e9e d\u00e9passe 16 Mio au total",
             "invalid JSON object": "objet JSON invalide",
             "invalid predicate array or capacity": "liste de pr\u00e9dicats ou capacit\u00e9 invalide",
             "invalid predicate name, role or arity": "nom, r\u00f4le ou arit\u00e9 du pr\u00e9dicat invalide",

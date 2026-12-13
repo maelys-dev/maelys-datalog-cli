@@ -615,7 +615,11 @@ static int load_policy(maelys_cli_context_t *context, state_t *state,
     return 0;
 }
 
+static int fingerprint_manifest(maelys_cli_context_t *, state_t *, const char *);
+
 static int command_fingerprint(maelys_cli_context_t *context) {
+    if (maelys_cli_option(context, "manifest") && maelys_cli_option(context, "work-limit"))
+        return failure(context, MAELYS_CLI_CODE_VALIDATION_FAILED, "--work-limit requires a source policy.");
     state_t state = {0};
     datalog_cli_error_t error = {0};
     if (load_policy(context, &state, &error) != 0) { cleanup(&state); return 1; }
@@ -623,6 +627,11 @@ static int command_fingerprint(maelys_cli_context_t *context) {
     if (maelys_datalog_policy_fingerprint(state.policy, policy) != MAELYS_DATALOG_STATUS_OK) {
         cleanup(&state); return failure(context, MAELYS_CLI_CODE_UNEXPECTED,
                                         "policy fingerprint unavailable");
+    }
+    if (maelys_cli_option(context, "manifest")) {
+        int result = fingerprint_manifest(context, &state, policy);
+        cleanup(&state);
+        return result;
     }
     if (make_session(context, &state, 0u, 0, 0) != 0) { cleanup(&state); return 1; }
     char execution[MAELYS_DATALOG_PUBLIC_FINGERPRINT_BYTES];
@@ -654,9 +663,11 @@ static int solve_common(maelys_cli_context_t *context, state_t *state,
                         unsigned explanations) {
     datalog_cli_error_t error = {0};
     if (load_policy(context, state, &error) != 0) return -1;
-    const char *facts_path = maelys_cli_option(context, "facts");
-    if (datalog_cli_facts_read(facts_path, &state->domains[0], &state->facts,
-                               &error) != 0) {
+    size_t count = maelys_cli_option_count(context, "facts");
+    for (size_t i = 0; i < count; ++i) {
+        const char *facts_path = maelys_cli_option_at(context, "facts", i);
+        if (datalog_cli_facts_read(facts_path, &state->domains[0], &state->facts, &error) == 0)
+            continue;
         (void)detailed_failure(context, error.not_found ? MAELYS_CLI_CODE_NOT_FOUND :
                       error.io_error ? MAELYS_CLI_CODE_IO_FAILED :
                       error.internal_error ? MAELYS_CLI_CODE_UNEXPECTED :
@@ -738,6 +749,63 @@ static void human_symbol(human_text_t *out, const char *value, size_t length) {
     human_append(out, "\"");
 }
 
+static int fingerprint_manifest(maelys_cli_context_t *context, state_t *state, const char *set) {
+    size_t count = 0;
+    maelys_datalog_status_t rc = maelys_datalog_policy_count(state->policy, &count);
+    if (rc != MAELYS_DATALOG_STATUS_OK) return status_failure(context, rc, NULL);
+
+    maelys_cli_json_writer_t json;
+    maelys_cli_json_writer_init(&json);
+    human_text_t human = {0};
+    human_append(&human, human_translation(context, "Policy set fingerprint: "));
+    human_append(&human, set);
+    human_append(&human, "\n");
+    (void)maelys_cli_json_begin_object(&json);
+    identity_json(&json, set, NULL);
+    (void)maelys_cli_json_key(&json, "policies");
+    (void)maelys_cli_json_begin_array(&json);
+    for (size_t i = 0; i < count; ++i) {
+        if (make_session(context, state, i, 0, 1) != 0) goto fail;
+        const maelys_datalog_program_t *program = NULL;
+        maelys_datalog_program_info_t info = {0};
+        rc = maelys_datalog_session_program(state->session, &program);
+        if (rc == MAELYS_DATALOG_STATUS_OK)
+            rc = maelys_datalog_program_info(program, &info);
+        if (rc != MAELYS_DATALOG_STATUS_OK) {
+            (void)status_failure(context, rc, NULL);
+            goto fail;
+        }
+        (void)maelys_cli_json_begin_object(&json);
+        (void)maelys_cli_json_key_string(&json, "policyId", info.policy_id);
+        (void)maelys_cli_json_key_string(&json, "programFingerprint", info.fingerprint);
+        (void)maelys_cli_json_end_object(&json);
+        human_append(&human, "  ");
+        human_symbol(&human, info.policy_id, strlen(info.policy_id));
+        human_append(&human, ": ");
+        human_append(&human, info.fingerprint);
+        human_append(&human, "\n");
+        rc = maelys_datalog_session_free(state->session);
+        if (rc != MAELYS_DATALOG_STATUS_OK) {
+            (void)status_failure(context, rc, NULL);
+            goto fail;
+        }
+        state->session = NULL;
+    }
+    (void)maelys_cli_json_end_array(&json);
+    (void)maelys_cli_json_end_object(&json);
+    if (human.failed) {
+        (void)failure(context, MAELYS_CLI_CODE_UNEXPECTED, "fingerprint output unavailable");
+        goto fail;
+    }
+    int result = maelys_cli_succeed_writer(context, &json, human.data, MAELYS_CLI_EXIT_OK);
+    free(human.data);
+    return result;
+fail:
+    free(human.data);
+    maelys_cli_json_writer_clear(&json);
+    return MAELYS_CLI_EXIT_FAILURE;
+}
+
 static int inspection_common(maelys_cli_context_t *context, int details) {
     state_t state = {0};
     datalog_cli_error_t error = {0};
@@ -811,10 +879,10 @@ static int inspection_common(maelys_cli_context_t *context, int details) {
             int length = snprintf(summary, sizeof(summary),
                 human_translation(context, "  %zu predicates, %zu policy facts, %zu rules\n"
                 "  program limits: input=%zu, derived=%zu, per predicate=%zu\n"
-                "  inspection capacity: input=%zu, derived=%zu, symbols=%zu, text bytes=%zu\n"),
+                "  inspection capacity: symbols=%zu, text bytes=%zu\n  No facts are loaded or derived during inspection.\n"),
                 info.predicate_count, info.fact_count, info.rule_count,
                 info.max_input_facts, info.max_derived_facts, info.max_facts_per_predicate,
-                resources.input_facts, resources.derived_facts, resources.symbols, resources.text_bytes);
+                resources.symbols, resources.text_bytes);
             if (length < 0 || (size_t)length >= sizeof(summary)) {
                 rc = MAELYS_DATALOG_STATUS_INTERNAL; goto failed;
             }
@@ -1109,13 +1177,16 @@ static const maelys_cli_option_t policy_options[] = {
     {MAELYS_CLI_FLAG("allow-undeclared-policy-atoms", "Allow manifest policies to use atoms absent from the domain declaration."), .depends_on = "manifest"},
 };
 static const maelys_cli_option_t fingerprint_options[] = {
-    {MAELYS_CLI_PATH("domain", "FILE", "JSON file declaring the domain, predicates and atoms."), .required = 1},
-    {MAELYS_CLI_STRING("policy-id", "ID", "Identifier for the source policy (default: cli).")},
+    {MAELYS_CLI_PATH("domain", "FILE", "JSON file declaring the domain, predicates and atoms."), .required = 1, .repeatable = 1},
+    {MAELYS_CLI_PATH("manifest", "FILE", "Load a policy set instead of POLICY. Repeat --domain for each domain used by the manifest.")},
+    {MAELYS_CLI_STRING("policy-id", "ID", "The policy identifier is part of its fingerprint (default: cli).")},
+    {MAELYS_CLI_FLAG("allow-test-only", "Allow manifest entries marked test-only."), .depends_on = "manifest"},
+    {MAELYS_CLI_FLAG("allow-undeclared-policy-atoms", "Allow manifest policies to use atoms absent from the domain declaration."), .depends_on = "manifest"},
     {MAELYS_CLI_UNSIGNED("work-limit", "N", "Positive cooperative work budget; unsupported by the reference backend. Omit for no limit.", 1u, 0u)},
 };
 static const maelys_cli_option_t solve_options[] = {
     {MAELYS_CLI_PATH("domain", "FILE", "JSON file declaring the domain, predicates and atoms."), .required = 1},
-    {MAELYS_CLI_PATH("facts", "FILE", "Datalog file containing input facts (EDB); rules are not accepted."), .required = 1},
+    {MAELYS_CLI_PATH("facts", "FILE", "Read input facts (EDB), without rules. Repeat to read files in order within the same total limits."), .required = 1, .repeatable = 1},
     {MAELYS_CLI_STRING("policy-id", "ID", "Identifier for the source policy (default: cli).")},
     {MAELYS_CLI_STRING("query", "PRED[/ARITY]", "Select results by predicate name or name/arity. Repeat to select several; defaults to all authorized queries."), .repeatable = 1},
     {MAELYS_CLI_UNSIGNED("work-limit", "N", "Positive cooperative work budget; unsupported by the reference backend. Omit for no limit.", 1u, 0u)},
@@ -1123,7 +1194,7 @@ static const maelys_cli_option_t solve_options[] = {
 static const maelys_cli_option_t explain_options[] = {
     {MAELYS_CLI_FLAG("raw", "Use --raw for the original document. --field document escapes newlines in text and is unavailable with --format json.")},
     {MAELYS_CLI_PATH("domain", "FILE", "JSON file declaring the domain, predicates and atoms."), .required = 1},
-    {MAELYS_CLI_PATH("facts", "FILE", "Datalog file containing input facts (EDB); rules are not accepted."), .required = 1},
+    {MAELYS_CLI_PATH("facts", "FILE", "Read input facts (EDB), without rules. Repeat to read files in order within the same total limits."), .required = 1, .repeatable = 1},
     {MAELYS_CLI_CHOICE("why", "true: explain a derivation; false: explain an absent fact. Text is readable prose; JSON retains the SDK document and typed structure. JSON maps origin=none to not-applicable and kind=positive to positive-fact. The limitHits bits 1, 2, 4, 8 and 16 mean candidate rules, substitutions, depth, diagnostics and filter cost, respectively.", why_choices), .required = 1},
     {MAELYS_CLI_STRING("policy-id", "ID", "Identifier for the source policy (default: cli).")},
     {MAELYS_CLI_UNSIGNED("work-limit", "N", "Positive cooperative work budget; unsupported by the reference backend. Omit for no limit.", 1u, 0u)},
@@ -1146,6 +1217,8 @@ static const maelys_cli_example_t queries_examples[] = {
                         "List the RBAC policy authorized queries.")},
 };
 static const maelys_cli_example_t fingerprint_examples[] = {
+    {MAELYS_CLI_EXAMPLE("fingerprint --domain cli/tests/fixtures/rbac.domain.json --domain cli/tests/fixtures/typed.domain.json --manifest cli/tests/fixtures/examples.manifest.json",
+                        "Show the set fingerprint and the two compiled program fingerprints.")},
     {MAELYS_CLI_EXAMPLE("fingerprint --domain cli/tests/fixtures/rbac.domain.json cli/tests/fixtures/rbac.dl",
                         "Show the RBAC policy and execution fingerprints.")},
 };
@@ -1175,11 +1248,11 @@ static const maelys_cli_command_t commands[] = {
     {MAELYS_CLI_READ("inspect", "inspect", "Show compiled policy statistics, limits and authorized queries without solving. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
                      command_inspect), MAELYS_CLI_OPERANDS(policy_operand),
      MAELYS_CLI_OPTIONS(policy_options), MAELYS_CLI_SCHEMA(datalog_inspect_schema), MAELYS_CLI_EXAMPLES(inspect_examples)},
-    {MAELYS_CLI_READ("queries", "queries", "List the predicates each policy allows you to query. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
+    {MAELYS_CLI_READ("queries", "queries", "List authorized predicates in compiled program order. The manifest filters this list. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
                      command_queries), MAELYS_CLI_OPERANDS(policy_operand),
      MAELYS_CLI_OPTIONS(policy_options), MAELYS_CLI_SCHEMA(datalog_queries_schema), MAELYS_CLI_EXAMPLES(queries_examples)},
-    {MAELYS_CLI_READ("fingerprint", "fingerprint", "Show the policy fingerprint and its configured execution fingerprint. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
-                     command_fingerprint), MAELYS_CLI_OPERANDS(source_operand),
+    {MAELYS_CLI_READ("fingerprint", "fingerprint", "Show source policy and execution fingerprints, or the manifest set and its compiled program fingerprints. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
+                     command_fingerprint), MAELYS_CLI_OPERANDS(policy_operand),
      MAELYS_CLI_OPTIONS(fingerprint_options), MAELYS_CLI_SCHEMA(datalog_fingerprint_schema), MAELYS_CLI_EXAMPLES(fingerprint_examples)},
     {MAELYS_CLI_READ("solve", "solve", "Evaluate a policy with input facts and print query results. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
                      command_solve), MAELYS_CLI_OPERANDS(source_operand),
