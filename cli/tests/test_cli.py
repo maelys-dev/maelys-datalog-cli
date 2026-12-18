@@ -852,6 +852,10 @@ def course_diagnostics():
         args = ("--domain", typed, "--facts", inputs, invalid_solve)
         error = run("solve", *args, exit_code=1)
         assert error["code"] == "VALIDATION_FAILED"
+        diagnostic = error["x-datalog"]["diagnostic"]
+        assert (diagnostic["code"], diagnostic["phase"], diagnostic["status"]) == (
+            "solve_comparison_type_error", "solve", "invalid_field"), diagnostic
+        assert diagnostic.get("hint") and error.get("hint") == diagnostic["hint"], error
         assert "solve_comparison_type_error" in text("solve", *args, exit_code=1)
 
 

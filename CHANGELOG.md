@@ -9,6 +9,8 @@ All notable changes to `maelys-datalog-cli` are documented here.
   at least 0.28.1 under the same public API and program ABI.
 - Report the unbound variable and its location in unsafe comparisons instead
   of the token that ends the rule.
+- Include SDK-provided hints in JSON `solve` errors, including comparisons
+  between incompatible operand types.
 
 ## 0.7.0 — 2026-12-13
 
