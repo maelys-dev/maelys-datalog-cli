@@ -4,6 +4,8 @@ All notable changes to `maelys-datalog-cli` are documented here.
 
 ## Unreleased
 
+## 0.7.1 — 2026-12-18
+
 - Build against the pinned `maelys-datalog` SDK v0.28.1
   (`d4b4b7a9ad8935e91b04a5f991e317374fd6e323`). Installed SDK builds require
   at least 0.28.1 under the same public API and program ABI.
