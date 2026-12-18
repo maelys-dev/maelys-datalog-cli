@@ -2,6 +2,7 @@
 """Product behavior and data schemas; the spec kit covers the shared CLI."""
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -627,6 +628,21 @@ def manifest_query_whitelist():
         assert run("queries", "--domain", domain, "--manifest", path,
                    "--policy-id", "other", exit_code=1)["code"] == "VALIDATION_FAILED"
 
+        inline = run("queries", "--domain", domain, pathlib.Path(temp) / "policy.dl")
+        sdk_order = inline["policies"][0]["queries"]
+        assert sdk_order == [{"predicate": "allow", "arity": 2},
+                             {"predicate": "can_deliver", "arity": 1}]
+        manifest["policies"][0]["queries"] = [
+            {"name": item["predicate"], "arity": item["arity"]} for item in reversed(sdk_order)
+        ]
+        path.write_text(json.dumps(manifest))
+        args = ("--domain", domain, "--manifest", path)
+        assert run("queries", *args)["policies"][0]["queries"] == sdk_order
+        assert run("inspect", *args)["policies"][0]["queries"] == sdk_order
+        manifest["policies"][0]["queries"][0]["arity"] = 2
+        path.write_text(json.dumps(manifest))
+        assert not run("check", *args, exit_code=2)["valid"]
+
 
 def structured_explanations():
     domain, policy, facts = (str(FIXTURE / f"rbac.{suffix}") for suffix in
@@ -827,12 +843,187 @@ def course_diagnostics():
         assert report["code"] in output and report["hint"] in output
 
         typed = FIXTURE / "typed.domain.json"
+        cycle = temporary_file(directory, "cycle.dl", "seen(X) :- input(X), not(seen(X)).")
+        report = run("check", "--domain", typed, cycle, exit_code=2)
+        assert not report["valid"]
+        assert report["diagnostics"][0]["code"] == "policy_not_stratifiable", report
         invalid_solve = temporary_file(directory, "solve.dl", 'seen(X) :- input(X), X > 1.')
         inputs = temporary_file(directory, "solve-facts.dl", 'input("text").')
         args = ("--domain", typed, "--facts", inputs, invalid_solve)
         error = run("solve", *args, exit_code=1)
         assert error["code"] == "VALIDATION_FAILED"
+        diagnostic = error["x-datalog"]["diagnostic"]
+        assert (diagnostic["code"], diagnostic["phase"], diagnostic["status"]) == (
+            "solve_comparison_type_error", "solve", "invalid_field"), diagnostic
+        assert diagnostic.get("hint") and error.get("hint") == diagnostic["hint"], error
         assert "solve_comparison_type_error" in text("solve", *args, exit_code=1)
+
+
+def comparison_variable_location():
+    domain = FIXTURE / "typed.domain.json"
+    with tempfile.TemporaryDirectory() as directory:
+        unsafe = temporary_file(directory, "unsafe.dl",
+            "seen(1) :- input(LongName) or input(Y),\n"
+            "  input(Z) or input(LongName),\n"
+            "  LongName > 0.\n")
+        args = ("--domain", domain, unsafe)
+        report = run("check", *args, exit_code=2)
+        assert not report["valid"]
+        diagnostic, = report["diagnostics"]
+        assert diagnostic["file"] == str(unsafe), diagnostic
+        assert (diagnostic["code"], diagnostic["phase"], diagnostic["status"]) == (
+            "parser_unsafe_variable", "parser", "invalid_field"), diagnostic
+        assert (diagnostic["token"], diagnostic["line"], diagnostic["column"]) == (
+            "LongName", 3, 3), diagnostic
+        assert "parser_unsafe_variable" in text("check", *args, exit_code=2)
+        assert run("check", *args, "--lang", "fr", exit_code=2) == report
+
+        for body in ("input(LongName)", "input(LongName) or input(LongName)"):
+            safe = temporary_file(directory, "safe.dl",
+                                  f"seen(LongName) :- {body}, LongName > 0.\n")
+            args = ("--domain", domain, safe)
+            assert run("check", *args)["valid"]
+            for source, rows in (("input(3). input(0).", [[{"kind": "integer", "value": 3}]]),
+                                 ("input(0).", [])):
+                facts = temporary_file(directory, "facts.dl", source)
+                result = run("solve", *args, "--facts", facts)
+                assert result["derivedFactCount"] == len(rows)
+                assert result["queries"] == [{"predicate": "seen", "arity": 1, "facts": rows}]
+
+
+def manifest_loading():
+    with tempfile.TemporaryDirectory() as directory:
+        domain = FIXTURE / "rbac.domain.json"
+        manifest = json.loads((FIXTURE / "examples.manifest.json").read_text())
+        entry = manifest["policies"][0]
+        manifest["policies"] = [entry]
+        valid_source = (FIXTURE / "rbac.dl").read_bytes()
+        policy = pathlib.Path(directory) / entry["file"]
+        path = pathlib.Path(directory) / "manifest.json"
+        args = ("--domain", domain, "--manifest", path)
+        for strict_loading in (False, True):
+            for fail_closed in (False, True):
+                manifest.update(strict_loading=strict_loading, fail_closed=fail_closed)
+                for source, status in ((valid_source, 0), (b"can_deliver(U) :- request(V, R).", 2)):
+                    policy.write_bytes(source)
+                    entry["sha256"] = hashlib.sha256(source).hexdigest()
+                    path.write_text(json.dumps(manifest))
+                    report = run("check", *args, exit_code=status)
+                    assert report["valid"] == (status == 0)
+                    if status == 2:
+                        diagnostic, = report["diagnostics"]
+                        assert diagnostic["phase"] == "parser", diagnostic
+                        assert diagnostic["status"] == "invalid_field", diagnostic
+                        error = run("inspect", *args, exit_code=1)
+                        assert error["issues"][0]["code"] == "DATALOG_ENGINE", error
+
+        policy.write_bytes(valid_source)
+        entry.update(sha256=hashlib.sha256(valid_source).hexdigest(), mode="test_only")
+        path.write_text(json.dumps(manifest))
+        assert not run("check", *args, exit_code=2)["valid"]
+        assert run("check", *args, "--allow-test-only")["valid"]
+
+        manifest["policies"].append(dict(entry, policy_id="disabled", enabled=False,
+                                         file="missing.dl"))
+        path.write_text(json.dumps(manifest))
+        assert run("check", *args, "--allow-test-only")["policyCount"] == 1
+        manifest["policies"] = manifest["policies"][1:]
+        path.write_text(json.dumps(manifest))
+        assert run("check", *args)["policyCount"] == 0
+        assert run("queries", *args)["policies"] == []
+        assert run("inspect", *args)["policies"] == []
+
+
+def per_predicate_capacity():
+    with tempfile.TemporaryDirectory() as directory:
+        domain = temporary_file(directory, "hierarchy.json", json.dumps({
+            "format": "maelys-datalog-domain-v1", "name": "hierarchy_cli", "atoms": [],
+            "predicates": [
+                {"name": "request", "arity": 3, "role": "edb"},
+                {"name": "role", "arity": 3, "role": "edb"},
+                {"name": "role_rank", "arity": 2, "role": "edb"},
+                {"name": "hierarchy", "arity": 3, "role": "idb"},
+                {"name": "outranks", "arity": 3, "role": "idb", "query": True},
+            ],
+        }))
+        comparison = "role(G,U,R1), role(G,D,R2), role_rank(R1,N1), role_rank(R2,N2), N1 > N2."
+        full = temporary_file(directory, "full.dl", f"hierarchy(G,U,D) :- {comparison}\n"
+                             "outranks(G,U,D) :- request(G,U,D), hierarchy(G,U,D).\n")
+        direct = temporary_file(directory, "direct.dl",
+                                f"outranks(G,U,D) :- request(G,U,D), {comparison}\n")
+        expected_queries = [{"predicate": "outranks", "arity": 3}]
+        for policy in (full, direct):
+            args = ("--domain", domain, policy)
+            checked = run("check", *args)
+            queried = run("queries", *args)
+            inspected = run("inspect", *args)
+            assert checked["valid"]
+            assert checked["policyFingerprint"] == queried["policyFingerprint"] == inspected["policyFingerprint"]
+            assert queried["policies"][0]["queries"] == expected_queries
+            info, = inspected["policies"]
+            assert info["queries"] == expected_queries
+            assert info["inspectionCapacity"]["inputFacts"] == info["inspectionCapacity"]["derivedFacts"] == 0
+            limit = info["programLimits"]["factsPerPredicate"]
+            assert info["programLimits"]["inputFacts"] >= limit
+            assert info["programLimits"]["derivedFacts"] > limit
+
+        def solve(policy, members, status=0):
+            facts = temporary_file(directory, "facts.dl", "".join(
+                f"role(1,{i},{2 if i < members // 2 else 1}).\n" for i in range(members))
+                + f"role_rank(2,20). role_rank(1,10). request(1,0,{members - 1}).\n")
+            return run("solve", "--domain", domain, policy, "--facts", facts, exit_code=status)
+
+        def assert_success(policy, members, derived):
+            result = solve(policy, members)
+            row = [{"kind": "integer", "value": i} for i in (1, 0, members - 1)]
+            assert result["queries"] == [dict(expected_queries[0], facts=[row])], result
+            assert result["derivedFactCount"] == derived, result
+
+        at_limit = 2 * math.isqrt(limit)
+        assert (at_limit // 2) ** 2 == limit
+        assert_success(full, at_limit, limit + 1)
+        assert_success(direct, at_limit + 1, 1)
+        assert_success(direct, limit, 1)
+        for policy, members, phase, code in (
+                (full, at_limit + 1, "solve", "solve_idb_overflow"),
+                (direct, limit + 1, "input", "operation_rejected")):
+            error = solve(policy, members, status=1)
+            assert error["issues"][0]["code"] == "DATALOG_ENGINE", error
+            diagnostic = error["x-datalog"]["diagnostic"]
+            assert (diagnostic["phase"], diagnostic["code"], diagnostic["status"]) == (
+                phase, code, "payload_too_large"), diagnostic
+            # Public SDK diagnostic mask and append-only MAX_FACTS_PER_PRED identifier.
+            assert diagnostic["present"] & (1 << 2), diagnostic
+            assert (diagnostic["observedCount"], diagnostic["limit"], diagnostic["limitKind"]) == (
+                limit + 1, limit, 10), diagnostic
+
+
+def explanation_omitted_variable_names():
+    with tempfile.TemporaryDirectory() as directory:
+        # Enough distinct spellings to exercise the bounded name pool in 0.28.1.
+        # A future SDK with a larger pool may return the actual spellings.
+        rules = []
+        for index in range(128):
+            names = [f"Variable{index:03}{slot:02}" + "x" * 50 for slot in range(4)]
+            atoms = ", ".join(f"input({name})" for name in names)
+            rules.append(f"seen({index + 10}) :- {atoms}, {names[-1]} > 8.")
+        policy = temporary_file(directory, "names.dl", "\n".join(rules))
+        facts = temporary_file(directory, "facts.dl", "input(3).")
+        args = ("--domain", FIXTURE / "typed.domain.json", "--facts", facts,
+                "--why", "false", policy, "seen", "137")
+        data = run("explain", *args)
+        obstacle, = data["structure"]["obstacles"]
+        assert obstacle["kind"] == "comparison-false", obstacle
+        assert len(obstacle["bindings"]) == len(names), obstacle
+        output = [(lang, text("explain", *args, "--lang", lang)) for lang in ("en", "fr")]
+        for binding in obstacle["bindings"]:
+            identifier = binding["variable"]
+            assert binding.get("name", names[identifier]) == names[identifier], binding
+            display = binding.get("name", f"?{identifier}")
+            for lang, rendered in output:
+                assert f"{display} = 3" in rendered, (lang, rendered)
+        assert run("explain", *args, "--lang", "fr") == data
+        assert text("explain", *args, "--raw") == data["document"]
 
 
 def course_commands():
@@ -866,6 +1057,15 @@ def course_commands():
         assert run("explain", *args, "--why", "true", "can_deliver", '"Leela"') == run(
             "explain", *combined, "--why", "true", "can_deliver", '"Leela"')
 
+        direct = ("--domain", typed, FIXTURE / "typed.dl")
+        ordered = temporary_file(temp, "ordered.dl", "input(1). input(2). input(3).")
+        expected = run("solve", *direct, "--facts", ordered)
+        assert expected["queries"] == [{"predicate": "seen", "arity": 1,
+            "facts": [[{"kind": "integer", "value": value}] for value in (1, 2, 3)]}]
+        first.write_text("input(3). input(1). input(3).")
+        second.write_text("input(2). input(1).")
+        assert run("solve", *direct, "--facts", first, "--facts", second) == expected
+
         first.write_text(facts.read_text())
         second.write_text("broken(")
         error = run("solve", *args, exit_code=1)
@@ -883,6 +1083,10 @@ def course_commands():
 
 if __name__ == "__main__":
     course_diagnostics()
+    comparison_variable_location()
+    manifest_loading()
+    per_predicate_capacity()
+    explanation_omitted_variable_names()
     course_commands()
     basic()
     inspection()

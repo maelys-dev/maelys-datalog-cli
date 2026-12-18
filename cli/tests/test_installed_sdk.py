@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as directory:
         (headers / name).touch()
     pin = prefix / "minimum.pin"
     pin.write_text("v0.26.0\n" + "0" * 40 + "\n")
-    cases = [
+    historical_cases = [
         ("0.26.0", "2u", "2u", None),
         ("0.27.0", "2u", "2u", None),
         ("0.100.0", "(1 + 1)", "(2)", None),
@@ -26,7 +26,18 @@ with tempfile.TemporaryDirectory() as directory:
         ("0.27.0-rc.1", "2u", "2u", "stable X.Y.Z"),
         ("0.27.0", None, "2u", "public API 2"),
     ]
-    for release, api, abi, rejection in cases:
+    current_pin = root / "dependencies/maelys-datalog.pin"
+    minimum = current_pin.read_text().splitlines()[0].removeprefix("v")
+    major, minor, patch = map(int, minimum.split("."))
+    current_cases = [
+        (minimum, "2u", "2u", None),
+        (f"{major}.{minor}.{patch + 1}", "2u", "2u", None),
+        ("0.27.1", "2u", "2u", f"older than minimum {minimum}"),
+        ("0.28.0", "2u", "2u", f"older than minimum {minimum}"),
+    ]
+    cases = [(pin, case) for case in historical_cases] + [
+        (current_pin, case) for case in current_cases]
+    for pin, (release, api, abi, rejection) in cases:
         (prefix / "lib/pkgconfig/maelys-datalog.pc").write_text(f"Version: {release}\n")
         (headers / "datalog.h").write_text(
             f"#define MAELYS_DATALOG_PUBLIC_API_VERSION {api}\n" if api else "")
