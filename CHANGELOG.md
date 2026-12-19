@@ -4,6 +4,9 @@ All notable changes to `maelys-datalog-cli` are documented here.
 
 ## Unreleased
 
+- Document the Homebrew trust step required to load the CLI formula's SDK
+  dependency from the Maelys tap.
+
 ## 0.8.0 — 2026-12-19
 
 - Add `analyze` to identify potentially quadratic joins, list dependencies of
