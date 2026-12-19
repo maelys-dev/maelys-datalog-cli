@@ -19,6 +19,7 @@ static const maelys_cli_translation_t french_texts[] = {
     {"    Partially conditioned by %s/%zu (body occurrence %zu).\n", "    Partiellement contrainte par %s/%zu (occurrence %zu dans le corps).\n"},
     {"    At least one side contains only compiled policy facts.\n", "    Au moins un côté contient uniquement des faits compilés de la politique.\n"},
     {"    Outside the dependencies of authorized queries.\n", "    Hors des dépendances des requêtes autorisées.\n"},
+    {"Dynamic relations use the profile's default fact limit per predicate. This analysis does not read session-specific limits.", "Les relations dynamiques utilisent le plafond de faits par défaut du profil pour chaque prédicat. Cette analyse ne lit pas les plafonds propres à une session."},
     {"Static cardinality analysis. No facts loaded or solved.\n", "Analyse statique de cardinalité. Aucun fait chargé ni évalué.\n"},
     {"  No candidate join flagged.\n", "  Aucune jointure candidate signalée.\n"},
     {"Input size and uniqueness are unknown. Pair bounds describe possible combinations before filtering.\n", "Le volume et l’unicité des données d’entrée sont inconnus. Les bornes portent sur les paires possibles avant filtrage.\n"},

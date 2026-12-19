@@ -438,7 +438,10 @@
           "minimum": 0
         },
         "boundSource": {
-          "enum": [
+          "type": "string",
+          "minLength": 1,
+          "description": "Extensible source identifier. Unknown values still carry a valid factUpperBound.",
+          "examples": [
             "compiled-policy-facts",
             "program-limit"
           ]

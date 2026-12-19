@@ -1055,6 +1055,9 @@ static void analyze_summary_text(const maelys_cli_context_t *context, human_text
 }
 
 static int command_analyze(maelys_cli_context_t *context) {
+    static const char dynamic_limit_assumption[] =
+        "Dynamic relations use the profile's default fact limit per predicate. "
+        "This analysis does not read session-specific limits.";
     state_t state = {0};
     datalog_cli_error_t error = {0};
     if (load_policy(context, &state, &error) != 0) { cleanup(&state); return 1; }
@@ -1075,6 +1078,7 @@ static int command_analyze(maelys_cli_context_t *context) {
     (void)maelys_cli_json_begin_array(&json);
     (void)maelys_cli_json_string(&json, "Positive occurrences may have multiple matches. A compiled relation has a fixed fact count.");
     (void)maelys_cli_json_string(&json, "Input bindings apply per matching fact. Input size and uniqueness are unknown.");
+    (void)maelys_cli_json_string(&json, dynamic_limit_assumption);
     (void)maelys_cli_json_end_array(&json);
     (void)maelys_cli_json_key(&json, "limitations");
     (void)maelys_cli_json_begin_array(&json);
@@ -1086,6 +1090,8 @@ static int command_analyze(maelys_cli_context_t *context) {
     (void)maelys_cli_json_begin_array(&json);
     human_append(&human, human_translation(context,
         "Static cardinality analysis. No facts loaded or solved.\n"));
+    human_append(&human, human_translation(context, dynamic_limit_assumption));
+    human_append(&human, "\n");
     for (size_t i = 0; i < count; ++i) {
         if (make_session(context, &state, i, 0, 1) != 0) goto cleanup_error;
         const maelys_datalog_program_t *program = NULL;

@@ -1165,6 +1165,32 @@ def static_cardinality_analysis():
         assert run("analyze", *args, exit_code=1)["code"] == "NOT_FOUND"
 
 
+def cardinality_bound_source_contract():
+    args = ("--domain", FIXTURE / "cardinality-request4.domain.json",
+            FIXTURE / "cardinality-request4.dl")
+    english = ("Dynamic relations use the profile's default fact limit per predicate. "
+               "This analysis does not read session-specific limits.")
+    french = ("Les relations dynamiques utilisent le plafond de faits par défaut du profil pour chaque prédicat. "
+              "Cette analyse ne lit pas les plafonds propres à une session.")
+    report = run("analyze", *args)
+    assert english in report["assumptions"]
+    assert run("analyze", *args, "--lang", "fr") == report
+    for lang, assumption in (("en", english), ("fr", french)):
+        assert assumption in text("analyze", *args, "--lang", lang).splitlines()
+
+    schema = json.loads((ROOT / "cli/schemas/analyze.json").read_text())
+    policy, = report["policies"]
+    side = next(finding["left"] for finding in policy["diagnostics"]
+                if finding["left"]["boundSource"] == "program-limit")
+    assert side["factUpperBound"] == policy["factsPerPredicateLimit"]
+    side["boundSource"] = "future-source"
+    assert report["analysisVersion"] == 1
+    assert not validate(report, schema), validate(report, schema)
+    for invalid in ("", 42):
+        side["boundSource"] = invalid
+        assert validate(report, schema)
+
+
 def cardinality_compiled_facts():
     with tempfile.TemporaryDirectory() as temp:
         predicates = [
@@ -1384,6 +1410,7 @@ if __name__ == "__main__":
     manifest_loading()
     per_predicate_capacity()
     static_cardinality_analysis()
+    cardinality_bound_source_contract()
     cardinality_compiled_facts()
     cardinality_compiled_pair_limit()
     cardinality_request_bindings()

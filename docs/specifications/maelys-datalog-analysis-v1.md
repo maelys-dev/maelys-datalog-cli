@@ -9,9 +9,11 @@ on stderr and exit 1. Use `check` for a policy validation report.
 
 The JSON payload uses `analysisVersion: 1`. It carries the policy set
 fingerprint and one report per enabled policy in SDK order. Each report
-includes the program fingerprint, the program's `factsPerPredicateLimit`,
-predicate declarations and normalized rules. The fact limit is separate
-from the temporary inspection session's capacities.
+includes the program fingerprint, predicate declarations and normalized rules.
+`factsPerPredicateLimit` is the active profile's default fact limit per
+predicate. Dynamic relation bounds use this default. The analysis does not
+read session-specific limits, including the capacities of the temporary
+inspection session.
 
 The policy's `summary.reachableUnconditionedDynamicPairs` counts
 `CARDINALITY_RISK` findings with `queryReachable: true` and
@@ -47,7 +49,12 @@ from the risks of quadratic growth with runtime data.
 the public SDK. Each side of a finding reports its `factUpperBound` and
 `boundSource`. For a policy-fact relation the bound is its compiled count
 (`compiled-policy-facts`), including zero. For an input or derived relation
-it is the program's per-predicate limit (`program-limit`). The finding's
+it is the profile's default limit per predicate (`program-limit`).
+The schema lists both known sources as examples. New `boundSource` values
+may be added within `analysisVersion: 1`. Consumers must accept unknown
+nonempty source identifiers and continue interpreting `factUpperBound`
+as a valid upper bound on the number of facts for that occurrence.
+The finding's
 `pairCombinationsUpperBound` multiplies the two bounds, or is `null` if
 their product would overflow an unsigned 64-bit integer. This bounds
 possible fact pairs before constraints and filters. It gives no count of

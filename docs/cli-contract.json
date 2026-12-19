@@ -1293,10 +1293,13 @@
                     "type": "integer"
                   },
                   "boundSource": {
-                    "enum": [
+                    "description": "Extensible source identifier. Unknown values still carry a valid factUpperBound.",
+                    "examples": [
                       "compiled-policy-facts",
                       "program-limit"
-                    ]
+                    ],
+                    "minLength": 1,
+                    "type": "string"
                   },
                   "factUpperBound": {
                     "minimum": 0,
@@ -3344,6 +3347,7 @@
             "Authorized predicate name, optionally followed by /ARITY.": "Nom d\u2019un pr\u00e9dicat autoris\u00e9, \u00e9ventuellement suivi de /ARITY.",
             "Datalog source file. Example paths are relative to the maelys-datalog-cli source checkout.": "Fichier source Datalog. Les chemins des exemples sont relatifs \u00e0 la racine du d\u00e9p\u00f4t maelys-datalog-cli.",
             "Datalog source file; omit only with --manifest. Example paths are relative to the maelys-datalog-cli source checkout.": "Fichier source Datalog ; \u00e0 omettre uniquement avec --manifest. Les chemins des exemples sont relatifs \u00e0 la racine du d\u00e9p\u00f4t maelys-datalog-cli.",
+            "Dynamic relations use the profile's default fact limit per predicate. This analysis does not read session-specific limits.": "Les relations dynamiques utilisent le plafond de faits par d\u00e9faut du profil pour chaque pr\u00e9dicat. Cette analyse ne lit pas les plafonds propres \u00e0 une session.",
             "Evaluate a policy and explain why a fact is present or absent. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "\u00c9valuer une politique et expliquer pourquoi un fait est pr\u00e9sent ou absent. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
             "Evaluate a policy with input facts and print query results. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "\u00c9valuer une politique avec les faits fournis et afficher les r\u00e9sultats des requ\u00eates. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
             "Evaluate the RBAC policy and list all authorized query results.": "\u00c9valuer la politique RBAC et lister les r\u00e9sultats de toutes les requ\u00eates autoris\u00e9es.",
