@@ -28,7 +28,7 @@ maelys-datalog explain --domain cli/tests/fixtures/rbac.domain.json \
   cli/tests/fixtures/rbac.dl can_deliver '"Mallory"' --format json
 ```
 
-`check`, `inspect` and `queries` also accept `--manifest FILE` and repeated `--domain`
+`check`, `inspect`, `analyze` and `queries` also accept `--manifest FILE` and repeated `--domain`
 declarations for multi-domain policy sets. `check` reports each enabled policy's
 identifier and normalized rule count. A manifest with no enabled policies is
 valid and reports zero policies and the SDK's deterministic policy fingerprint,
@@ -45,6 +45,16 @@ Quoted symbols in CLI fact files and typed `explain` operands accept JSON
 string escapes, including Unicode surrogate pairs; `solve` prints symbols
 with the same escaping. This input notation does not change the engine's
 policy source language.
+
+`analyze` flags potentially quadratic joins and reports which predicates the
+authorized queries depend on. It also shows which variables a matching input
+fact binds in each rule. The [analysis report](docs/specifications/maelys-datalog-analysis-v1.md)
+describes the assumptions and limits.
+
+```sh
+maelys-datalog analyze --domain cli/tests/fixtures/cardinality.domain.json \
+  cli/tests/fixtures/cardinality-full.dl --format json
+```
 
 Install the published command from the Maelys Homebrew tap:
 

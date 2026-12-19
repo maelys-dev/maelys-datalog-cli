@@ -1,0 +1,6 @@
+role_rank(1,10).
+role_rank(2,20).
+role_rank(3,30).
+
+outranks(G,U,D) :- role(G,U,R1), role(G,D,R2),
+    role_rank(R1,N1), role_rank(R2,N2), N1 > N2.

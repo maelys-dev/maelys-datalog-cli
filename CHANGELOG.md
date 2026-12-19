@@ -4,6 +4,10 @@ All notable changes to `maelys-datalog-cli` are documented here.
 
 ## Unreleased
 
+- Add `analyze` to identify potentially quadratic joins, list dependencies of
+  authorized queries, and show which variables each matching input fact
+  constrains. The analysis is advisory and runs without solving a policy.
+
 ## 0.7.1 — 2026-12-18
 
 - Build against the pinned `maelys-datalog` SDK v0.28.1

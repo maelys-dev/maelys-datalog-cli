@@ -1,0 +1,11 @@
+{
+  "format": "maelys-datalog-domain-v1",
+  "name": "cardinality_request",
+  "predicates": [
+    {"name": "request", "arity": 4, "role": "edb"},
+    {"name": "role", "arity": 3, "role": "edb"},
+    {"name": "role_rank", "arity": 2, "role": "policy_fact"},
+    {"name": "outranks", "arity": 3, "role": "idb", "query": true}
+  ],
+  "atoms": []
+}
