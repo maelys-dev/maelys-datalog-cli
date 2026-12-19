@@ -1,0 +1,428 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "analysisVersion",
+    "policyFingerprint",
+    "confidence",
+    "assumptions",
+    "limitations",
+    "policies"
+  ],
+  "properties": {
+    "analysisVersion": {
+      "const": 1
+    },
+    "policyFingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "confidence": {
+      "const": "structural-heuristic"
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "policies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/policy"
+      }
+    }
+  },
+  "$defs": {
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "policyId",
+        "domain",
+        "programFingerprint",
+        "factsPerPredicateLimit",
+        "pairCombinationsUpperBound",
+        "predicates",
+        "rules",
+        "diagnostics"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "policyId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "domain": {
+          "type": "string",
+          "minLength": 1
+        },
+        "programFingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "factsPerPredicateLimit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pairCombinationsUpperBound": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "predicates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/predicate"
+          }
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rule"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/diagnostic"
+          }
+        }
+      }
+    },
+    "predicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "predicate",
+        "arity",
+        "role",
+        "authorizedQuery",
+        "queryReachable"
+      ],
+      "properties": {
+        "predicate": {
+          "type": "string",
+          "minLength": 1
+        },
+        "arity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "role": {
+          "enum": [
+            "edb",
+            "idb",
+            "policy-fact"
+          ]
+        },
+        "authorizedQuery": {
+          "type": "boolean"
+        },
+        "queryReachable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ruleIndex",
+        "head",
+        "queryReachable",
+        "dependencies",
+        "inputBindings"
+      ],
+      "properties": {
+        "ruleIndex": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "head": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "predicate",
+            "arity"
+          ],
+          "properties": {
+            "predicate": {
+              "type": "string",
+              "minLength": 1
+            },
+            "arity": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4
+            }
+          }
+        },
+        "queryReachable": {
+          "type": "boolean"
+        },
+        "location": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "line",
+            "column"
+          ],
+          "properties": {
+            "line": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "column": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "predicate",
+              "arity",
+              "bodyIndex",
+              "kind"
+            ],
+            "properties": {
+              "predicate": {
+                "type": "string",
+                "minLength": 1
+              },
+              "arity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "bodyIndex": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "kind": {
+                "enum": [
+                  "positive",
+                  "negative",
+                  "count",
+                  "min",
+                  "max",
+                  "sum"
+                ]
+              }
+            }
+          }
+        },
+        "inputBindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "predicate",
+              "arity",
+              "bodyIndex",
+              "variables",
+              "headVariables"
+            ],
+            "properties": {
+              "predicate": {
+                "type": "string",
+                "minLength": 1
+              },
+              "arity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "bodyIndex": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "variables": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/variable"
+                }
+              },
+              "headVariables": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/variable"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "ruleIndex",
+        "shape",
+        "queryReachable",
+        "left",
+        "right",
+        "sharedVariables",
+        "leftOnlyVariables",
+        "rightOnlyVariables",
+        "conditionedBy"
+      ],
+      "properties": {
+        "code": {
+          "const": "CARDINALITY_RISK"
+        },
+        "ruleIndex": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shape": {
+          "enum": [
+            "many-to-many",
+            "cartesian"
+          ]
+        },
+        "queryReachable": {
+          "type": "boolean"
+        },
+        "left": {
+          "$ref": "#/$defs/occurrence"
+        },
+        "right": {
+          "$ref": "#/$defs/occurrence"
+        },
+        "sharedVariables": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/variable"
+          }
+        },
+        "leftOnlyVariables": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/variable"
+          }
+        },
+        "rightOnlyVariables": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/variable"
+          }
+        },
+        "conditionedBy": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "predicate",
+              "arity",
+              "bodyIndex",
+              "variables",
+              "leftRemaining",
+              "rightRemaining"
+            ],
+            "properties": {
+              "predicate": {
+                "type": "string",
+                "minLength": 1
+              },
+              "arity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "bodyIndex": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "variables": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/variable"
+                }
+              },
+              "leftRemaining": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/variable"
+                }
+              },
+              "rightRemaining": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/variable"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "occurrence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "predicate",
+        "arity",
+        "bodyIndex"
+      ],
+      "properties": {
+        "predicate": {
+          "type": "string",
+          "minLength": 1
+        },
+        "arity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "bodyIndex": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "variable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}
