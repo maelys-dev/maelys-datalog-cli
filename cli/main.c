@@ -941,7 +941,6 @@ static int command_inspect(maelys_cli_context_t *context) {
 typedef struct {
     const maelys_cli_context_t *context;
     human_text_t *out;
-    size_t count;
 } analyze_text_t;
 
 static void analyze_variable_text(analyze_text_t *text, const maelys_datalog_program_t *program,
@@ -966,16 +965,25 @@ static void analyze_variable_text(analyze_text_t *text, const maelys_datalog_pro
     human_append(text->out, "\n");
 }
 
+typedef struct {
+    const maelys_cli_context_t *context;
+    human_text_t unconditioned, conditioned;
+} analyze_findings_text_t;
+
 static void analyze_join_text(void *user, const maelys_datalog_program_t *program, size_t index,
                               const maelys_datalog_ir_rule_t *rule, const datalog_cli_join_t *join) {
-    analyze_text_t *text = user;
+    analyze_findings_text_t *findings = user;
+    analyze_text_t rendered = {.context = findings->context,
+        .out = join->conditioning == DATALOG_CLI_UNCONDITIONED ?
+            &findings->unconditioned : &findings->conditioned};
+    analyze_text_t *text = &rendered;
     const maelys_datalog_ir_atom_t *head = &rule->head;
     const maelys_datalog_ir_atom_t *a = &rule->body[join->left].atom;
     const maelys_datalog_ir_atom_t *b = &rule->body[join->right].atom;
     char line[512];
     int length = snprintf(line, sizeof line, human_translation(text->context,
         "  [%s] Rule %zu (%s/%zu): %s/%zu × %s/%zu (body occurrences %zu and %zu)\n"),
-        join->fixed_relation ? "CARDINALITY_BOUNDED" : "CARDINALITY_RISK",
+        datalog_cli_join_code(join->fixed_relation),
         index + 1u, head->predicate, head->arity, a->predicate, a->arity, b->predicate, b->arity,
         join->left + 1u, join->right + 1u);
     if (length < 0 || (size_t)length >= sizeof line) {
@@ -1005,8 +1013,8 @@ static void analyze_join_text(void *user, const maelys_datalog_program_t *progra
     for (size_t i = 0; i < join->condition_count; ++i) {
         const datalog_cli_join_condition_t *condition = &join->conditions[i];
         const maelys_datalog_ir_atom_t *atom = &rule->body[condition->body_index].atom;
-        const char *label = condition->kind == DATALOG_CLI_QUERY_CONDITIONED
-            ? "    Conditioned per request by %s/%zu (body occurrence %zu).\n"
+        const char *label = condition->kind == DATALOG_CLI_INPUT_CONDITIONED
+            ? "    Conditioned by input %s/%zu (body occurrence %zu).\n"
             : "    Partially conditioned by %s/%zu (body occurrence %zu).\n";
         (void)snprintf(line, sizeof line, human_translation(text->context, label),
                        atom->predicate, atom->arity, condition->body_index + 1u);
@@ -1021,7 +1029,29 @@ static void analyze_join_text(void *user, const maelys_datalog_program_t *progra
     if (!join->reachable)
         human_append(text->out, human_translation(text->context,
             "    Outside the dependencies of authorized queries.\n"));
-    ++text->count;
+    if (join->compiled_pair_may_exceed_fact_limit)
+        human_append(text->out, human_translation(text->context,
+            "    Compiled pairs could exceed the per-predicate fact limit before filtering and projection.\n"));
+}
+
+static void analyze_summary_text(const maelys_cli_context_t *context, human_text_t *human,
+                                 const datalog_cli_analysis_summary_t *summary) {
+    char line[256];
+    (void)snprintf(line, sizeof line, human_translation(context,
+        "  Reachable unconditioned dynamic pairs: %zu\n"),
+        summary->reachable_unconditioned_dynamic_pairs);
+    human_append(human, line);
+    size_t count = 0;
+    for (int fixed = 0; fixed < 2; ++fixed) {
+        const size_t *row = summary->counts[fixed];
+        (void)snprintf(line, sizeof line, human_translation(context,
+            "  %s: %zu unconditioned, %zu partially conditioned, %zu input-conditioned\n"),
+            datalog_cli_join_code(fixed), row[DATALOG_CLI_UNCONDITIONED],
+            row[DATALOG_CLI_PARTIALLY_CONDITIONED], row[DATALOG_CLI_INPUT_CONDITIONED]);
+        human_append(human, line);
+        for (int kind = 0; kind < DATALOG_CLI_CONDITIONING_COUNT; ++kind) count += row[kind];
+    }
+    if (!count) human_append(human, human_translation(context, "  No candidate join flagged.\n"));
 }
 
 static int command_analyze(maelys_cli_context_t *context) {
@@ -1067,11 +1097,18 @@ static int command_analyze(maelys_cli_context_t *context) {
         human_append(&human, human_translation(context, "policy "));
         human_symbol(&human, info.policy_id, strlen(info.policy_id));
         human_append(&human, "\n");
-        analyze_text_t report = {.context = context, .out = &human};
-        rc = datalog_cli_analyze(program, i, &json, analyze_join_text, &report);
+        analyze_findings_text_t findings = {.context = context};
+        datalog_cli_analysis_summary_t summary;
+        rc = datalog_cli_analyze(program, i, &json, analyze_join_text, &findings, &summary);
+        if (rc == MAELYS_DATALOG_STATUS_OK) {
+            analyze_summary_text(context, &human, &summary);
+            if (findings.unconditioned.data) human_append(&human, findings.unconditioned.data);
+            if (findings.conditioned.data) human_append(&human, findings.conditioned.data);
+            human.failed |= findings.unconditioned.failed | findings.conditioned.failed;
+        }
+        free(findings.unconditioned.data);
+        free(findings.conditioned.data);
         if (rc != MAELYS_DATALOG_STATUS_OK) goto failed;
-        if (!report.count) human_append(&human, human_translation(context,
-            "  No candidate join flagged.\n"));
         rc = maelys_datalog_session_free(state.session);
         if (rc != MAELYS_DATALOG_STATUS_OK) goto failed;
         state.session = NULL;

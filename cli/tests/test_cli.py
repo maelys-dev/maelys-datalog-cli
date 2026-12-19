@@ -1118,6 +1118,8 @@ def static_cardinality_analysis():
         entry_report, = report["policies"]
         assert not any(p["queryReachable"] or p["authorizedQuery"] for p in entry_report["predicates"])
         assert not any(rule["queryReachable"] for rule in entry_report["rules"])
+        assert entry_report["summary"]["reachableUnconditionedDynamicPairs"] == 0
+        assert entry_report["summary"]["byCode"]["CARDINALITY_RISK"]["unconditioned"] > 0
         risk, = pairs(entry_report, "role")
         assert not risk["queryReachable"]
         entry.pop("queries")
@@ -1204,6 +1206,52 @@ def cardinality_compiled_facts():
             assert mixed["right"]["factUpperBound"] == limit
             assert mixed["right"]["boundSource"] == "program-limit"
             assert mixed["pairCombinationsUpperBound"] == limit * count, mixed
+            assert mixed["compiledPairMayExceedFactLimit"] is False
+
+
+def cardinality_compiled_pair_limit():
+    with tempfile.TemporaryDirectory() as temp:
+        domain = temporary_file(temp, "domain.json", json.dumps({
+            "format": "maelys-datalog-domain-v1", "name": "pair_limit", "atoms": [],
+            "predicates": [
+                {"name": "p", "arity": 1, "role": "policy_fact"},
+                {"name": "q", "arity": 1, "role": "policy_fact"},
+                {"name": "pair", "arity": 2, "role": "idb", "query": True},
+            ],
+        }))
+        policy = temporary_file(temp, "policy.dl", "pair(X,Y) :- p(X), p(Y).\n")
+        args = ("--domain", domain, policy)
+        limit = run("inspect", *args)["policies"][0]["programLimits"]["factsPerPredicate"]
+        # 257 is prime and cannot be factored into two allowed compiled counts.
+        equal, above = {64: ((4, 16), (5, 13)), 256: ((16, 16), (6, 43))}[limit]
+        warning = "Compiled pairs could exceed the per-predicate fact limit"
+        for (left, right), exceeds in ((equal, False), (above, True)):
+            policy.write_text("".join(f"p({i}).\n" for i in range(left)) +
+                              "".join(f"q({i}).\n" for i in range(right)) +
+                              "pair(X,Y) :- p(X), q(Y).\n")
+            finding, = run("analyze", *args)["policies"][0]["diagnostics"]
+            assert finding["pairCombinationsUpperBound"] == left * right
+            assert finding["compiledPairMayExceedFactLimit"] is exceeds
+            assert (warning in text("analyze", *args)) is exceeds
+
+        compiled = "".join(f"p({i}).\n" for i in range(128))
+        policy.write_text(compiled + "pair(X,Y) :- p(X), p(Y).\n")
+        finding, = run("analyze", *args)["policies"][0]["diagnostics"]
+        assert finding["pairCombinationsUpperBound"] == 16384
+        assert finding["compiledPairMayExceedFactLimit"] is True
+        assert "pourraient dépasser le plafond par prédicat" in text("analyze", *args, "--lang", "fr")
+        inputs = temporary_file(temp, "empty.dl", "")
+        error = run("solve", *args, "--facts", inputs, exit_code=1)
+        diagnostic = error["x-datalog"]["diagnostic"]
+        assert (diagnostic["code"], diagnostic["phase"], diagnostic["status"]) == (
+            "solve_idb_overflow", "solve", "payload_too_large"), diagnostic
+        assert (diagnostic["limit"], diagnostic["observedCount"]) == (limit, limit + 1), diagnostic
+
+        # Projection can collapse all 16,384 pairs to one result.
+        policy.write_text(compiled + "pair(1,1) :- p(X), p(Y).\n")
+        finding, = run("analyze", *args)["policies"][0]["diagnostics"]
+        assert finding["compiledPairMayExceedFactLimit"] is True
+        assert run("solve", *args, "--facts", inputs)["derivedFactCount"] == 1
 
 
 def cardinality_request_bindings():
@@ -1211,15 +1259,25 @@ def cardinality_request_bindings():
     policy = FIXTURE / "cardinality-request4.dl"
     args = ("--domain", domain, policy)
     entry, = run("analyze", *args)["policies"]
+    baseline, = run("analyze", "--domain", domain, FIXTURE / "cardinality-unconditioned.dl")["policies"]
+    for report, expected in ((baseline, 1), (entry, 0)):
+        summary = report["summary"]
+        assert summary["reachableUnconditionedDynamicPairs"] == expected, summary
+        for code, levels in summary["byCode"].items():
+            for level, count in levels.items():
+                assert count == sum(d["code"] == code and d["conditioning"] == level
+                                    for d in report["diagnostics"]), summary
+    assert "Reachable unconditioned dynamic pairs: 1" in text(
+        "analyze", "--domain", domain, FIXTURE / "cardinality-unconditioned.dl")
     ranks, = [p for p in entry["predicates"] if p["predicate"] == "role_rank"]
     assert ranks["compiledFactCount"] == 3
     role_pair, = [d for d in entry["diagnostics"]
                   if d["left"]["predicate"] == d["right"]["predicate"] == "role"]
     assert role_pair["code"] == "CARDINALITY_RISK"
-    assert role_pair["conditioning"] == "query-conditioned"
+    assert role_pair["conditioning"] == "input-conditioned"
     request, = role_pair["conditionedBy"]
     assert (request["predicate"], request["arity"]) == ("request", 4)
-    assert request["conditioning"] == "query-conditioned"
+    assert request["conditioning"] == "input-conditioned"
     assert {v["name"] for v in request["variables"]} == {"G", "U", "D"}
     assert {v["name"] for v in request["leftRemaining"] + request["rightRemaining"]} == {"R1", "R2"}
     for finding in entry["diagnostics"]:
@@ -1231,10 +1289,16 @@ def cardinality_request_bindings():
 
     english = text("analyze", *args, "--lang", "en")
     french = text("analyze", *args, "--lang", "fr")
+    for rendered, summary_line in (
+            (english, "Reachable unconditioned dynamic pairs: 0"),
+            (french, "Paires dynamiques accessibles sans conditionnement : 0")):
+        assert rendered.index(summary_line) < rendered.index("  CARDINALITY_RISK")
+        assert rendered.index("  CARDINALITY_RISK") < rendered.index("[CARDINALITY_BOUNDED]")
+        assert rendered.index("role_rank/2 × role_rank/2") < rendered.index("role/3 × role/3")
     assert "role/3 × role/3" in english and "Source: line 5" in english
-    assert "Conditioned per request by request/4" in english
+    assert "Conditioned by input request/4" in english
     assert "Shared variables: G" in english and "Free variables: R1, R2" in english
-    assert "Contrainte par chaque demande via request/4" in french
+    assert "Conditionnée par l’entrée request/4" in french
     assert "Source : ligne 5" in french
     assert "Variables communes : G" in french and "Variables libres : R1, R2" in french
 
@@ -1321,6 +1385,7 @@ if __name__ == "__main__":
     per_predicate_capacity()
     static_cardinality_analysis()
     cardinality_compiled_facts()
+    cardinality_compiled_pair_limit()
     cardinality_request_bindings()
     explanation_omitted_variable_names()
     course_commands()

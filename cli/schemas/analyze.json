@@ -54,7 +54,8 @@
         "factsPerPredicateLimit",
         "predicates",
         "rules",
-        "diagnostics"
+        "diagnostics",
+        "summary"
       ],
       "properties": {
         "index": {
@@ -94,6 +95,9 @@
           "items": {
             "$ref": "#/$defs/diagnostic"
           }
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
         }
       }
     },
@@ -288,7 +292,8 @@
         "rightOnlyVariables",
         "conditionedBy",
         "conditioning",
-        "pairCombinationsUpperBound"
+        "pairCombinationsUpperBound",
+        "compiledPairMayExceedFactLimit"
       ],
       "properties": {
         "code": {
@@ -383,7 +388,7 @@
               "conditioning": {
                 "enum": [
                   "partially-conditioned",
-                  "query-conditioned"
+                  "input-conditioned"
                 ]
               }
             }
@@ -398,6 +403,9 @@
             "null"
           ],
           "minimum": 0
+        },
+        "compiledPairMayExceedFactLimit": {
+          "type": "boolean"
         }
       }
     },
@@ -459,8 +467,61 @@
       "enum": [
         "unconditioned",
         "partially-conditioned",
-        "query-conditioned"
+        "input-conditioned"
       ]
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reachableUnconditionedDynamicPairs",
+        "byCode"
+      ],
+      "properties": {
+        "reachableUnconditionedDynamicPairs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "byCode": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "CARDINALITY_RISK",
+            "CARDINALITY_BOUNDED"
+          ],
+          "properties": {
+            "CARDINALITY_RISK": {
+              "$ref": "#/$defs/conditioningCounts"
+            },
+            "CARDINALITY_BOUNDED": {
+              "$ref": "#/$defs/conditioningCounts"
+            }
+          }
+        }
+      }
+    },
+    "conditioningCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unconditioned",
+        "partially-conditioned",
+        "input-conditioned"
+      ],
+      "properties": {
+        "unconditioned": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "partially-conditioned": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "input-conditioned": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   }
 }

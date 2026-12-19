@@ -2,6 +2,9 @@
 #ifndef DATALOG_CLI_LANGUAGES_H
 #define DATALOG_CLI_LANGUAGES_H
 static const maelys_cli_translation_t french_texts[] = {
+    {"    Compiled pairs could exceed the per-predicate fact limit before filtering and projection.\n", "    Les paires de faits compilés pourraient dépasser le plafond par prédicat avant filtrage et projection.\n"},
+    {"  Reachable unconditioned dynamic pairs: %zu\n", "  Paires dynamiques accessibles sans conditionnement : %zu\n"},
+    {"  %s: %zu unconditioned, %zu partially conditioned, %zu input-conditioned\n", "  %s : %zu sans conditionnement, %zu partiellement conditionnées, %zu conditionnées par une entrée\n"},
     {"  [%s] Rule %zu (%s/%zu): %s/%zu × %s/%zu (body occurrences %zu and %zu)\n", "  [%s] Règle %zu (%s/%zu) : %s/%zu × %s/%zu (occurrences %zu et %zu dans le corps)\n"},
     {"    Source: line %zu, column %zu\n", "    Source : ligne %zu, colonne %zu\n"},
     {"    Pair upper bound: ", "    Borne du nombre de paires : "},
@@ -12,7 +15,7 @@ static const maelys_cli_translation_t french_texts[] = {
     {"      Free variables: ", "      Variables libres : "},
     {"none", "aucune"},
     {"    No input fact constrains the pair's head variables.\n", "    Aucun fait d’entrée ne contraint les variables de tête de cette paire.\n"},
-    {"    Conditioned per request by %s/%zu (body occurrence %zu).\n", "    Contrainte par chaque demande via %s/%zu (occurrence %zu dans le corps).\n"},
+    {"    Conditioned by input %s/%zu (body occurrence %zu).\n", "    Conditionnée par l’entrée %s/%zu (occurrence %zu dans le corps).\n"},
     {"    Partially conditioned by %s/%zu (body occurrence %zu).\n", "    Partiellement contrainte par %s/%zu (occurrence %zu dans le corps).\n"},
     {"    At least one side contains only compiled policy facts.\n", "    Au moins un côté contient uniquement des faits compilés de la politique.\n"},
     {"    Outside the dependencies of authorized queries.\n", "    Hors des dépendances des requêtes autorisées.\n"},

@@ -1122,8 +1122,31 @@
                 "enum": [
                   "unconditioned",
                   "partially-conditioned",
-                  "query-conditioned"
+                  "input-conditioned"
                 ]
+              },
+              "conditioningCounts": {
+                "additionalProperties": false,
+                "properties": {
+                  "input-conditioned": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "partially-conditioned": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "unconditioned": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "unconditioned",
+                  "partially-conditioned",
+                  "input-conditioned"
+                ],
+                "type": "object"
               },
               "diagnostic": {
                 "additionalProperties": false,
@@ -1133,6 +1156,9 @@
                       "CARDINALITY_RISK",
                       "CARDINALITY_BOUNDED"
                     ]
+                  },
+                  "compiledPairMayExceedFactLimit": {
+                    "type": "boolean"
                   },
                   "conditionedBy": {
                     "items": {
@@ -1150,7 +1176,7 @@
                         "conditioning": {
                           "enum": [
                             "partially-conditioned",
-                            "query-conditioned"
+                            "input-conditioned"
                           ]
                         },
                         "leftRemaining": {
@@ -1249,7 +1275,8 @@
                   "rightOnlyVariables",
                   "conditionedBy",
                   "conditioning",
-                  "pairCombinationsUpperBound"
+                  "pairCombinationsUpperBound",
+                  "compiledPairMayExceedFactLimit"
                 ],
                 "type": "object"
               },
@@ -1329,6 +1356,9 @@
                       "$ref": "#/$defs/rule"
                     },
                     "type": "array"
+                  },
+                  "summary": {
+                    "$ref": "#/$defs/summary"
                   }
                 },
                 "required": [
@@ -1339,7 +1369,8 @@
                   "factsPerPredicateLimit",
                   "predicates",
                   "rules",
-                  "diagnostics"
+                  "diagnostics",
+                  "summary"
                 ],
                 "type": "object"
               },
@@ -1516,6 +1547,36 @@
                   "queryReachable",
                   "dependencies",
                   "inputBindings"
+                ],
+                "type": "object"
+              },
+              "summary": {
+                "additionalProperties": false,
+                "properties": {
+                  "byCode": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "CARDINALITY_BOUNDED": {
+                        "$ref": "#/$defs/conditioningCounts"
+                      },
+                      "CARDINALITY_RISK": {
+                        "$ref": "#/$defs/conditioningCounts"
+                      }
+                    },
+                    "required": [
+                      "CARDINALITY_RISK",
+                      "CARDINALITY_BOUNDED"
+                    ],
+                    "type": "object"
+                  },
+                  "reachableUnconditionedDynamicPairs": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "reachableUnconditionedDynamicPairs",
+                  "byCode"
                 ],
                 "type": "object"
               },
@@ -3239,7 +3300,8 @@
             "      Bound variables: ": "      Variables li\u00e9es : ",
             "      Free variables: ": "      Variables libres : ",
             "    At least one side contains only compiled policy facts.\n": "    Au moins un c\u00f4t\u00e9 contient uniquement des faits compil\u00e9s de la politique.\n",
-            "    Conditioned per request by %s/%zu (body occurrence %zu).\n": "    Contrainte par chaque demande via %s/%zu (occurrence %zu dans le corps).\n",
+            "    Compiled pairs could exceed the per-predicate fact limit before filtering and projection.\n": "    Les paires de faits compil\u00e9s pourraient d\u00e9passer le plafond par pr\u00e9dicat avant filtrage et projection.\n",
+            "    Conditioned by input %s/%zu (body occurrence %zu).\n": "    Conditionn\u00e9e par l\u2019entr\u00e9e %s/%zu (occurrence %zu dans le corps).\n",
             "    Free variables: ": "    Variables libres : ",
             "    No input fact constrains the pair's head variables.\n": "    Aucun fait d\u2019entr\u00e9e ne contraint les variables de t\u00eate de cette paire.\n",
             "    Outside the dependencies of authorized queries.\n": "    Hors des d\u00e9pendances des requ\u00eates autoris\u00e9es.\n",
@@ -3248,12 +3310,14 @@
             "    Partially conditioned by %s/%zu (body occurrence %zu).\n": "    Partiellement contrainte par %s/%zu (occurrence %zu dans le corps).\n",
             "    Shared variables: ": "    Variables communes : ",
             "    Source: line %zu, column %zu\n": "    Source : ligne %zu, colonne %zu\n",
+            "  %s: %zu unconditioned, %zu partially conditioned, %zu input-conditioned\n": "  %s : %zu sans conditionnement, %zu partiellement conditionn\u00e9es, %zu conditionn\u00e9es par une entr\u00e9e\n",
             "  %zu predicates, %zu policy facts, %zu rules\n  program limits: input=%zu, derived=%zu, per predicate=%zu\n  inspection capacity: symbols=%zu, text bytes=%zu\n  No facts are loaded or derived during inspection.\n": "  %zu pr\u00e9dicats, %zu faits de politique, %zu r\u00e8gles\n  limites du programme : entr\u00e9e=%zu, d\u00e9riv\u00e9s=%zu, par pr\u00e9dicat=%zu\n  capacit\u00e9s d\u2019inspection : symboles=%zu, octets de texte=%zu\n  L\u2019inspection ne charge ni ne d\u00e9duit de faits.\n",
             "  (no authorized queries)\n": "  (aucune requ\u00eate autoris\u00e9e)\n",
             "  (none)\n": "  (aucun fait)\n",
             "  Already satisfied: ": "  D\u00e9j\u00e0 satisfait : ",
             "  Diagnostic depth: ": "  Profondeur du diagnostic : ",
             "  No candidate join flagged.\n": "  Aucune jointure candidate signal\u00e9e.\n",
+            "  Reachable unconditioned dynamic pairs: %zu\n": "  Paires dynamiques accessibles sans conditionnement : %zu\n",
             "  With ": "  Avec ",
             "  [%s] Rule %zu (%s/%zu): %s/%zu \u00d7 %s/%zu (body occurrences %zu and %zu)\n": "  [%s] R\u00e8gle %zu (%s/%zu) : %s/%zu \u00d7 %s/%zu (occurrences %zu et %zu dans le corps)\n",
             " (derived fact)": " (fait d\u00e9duit)",

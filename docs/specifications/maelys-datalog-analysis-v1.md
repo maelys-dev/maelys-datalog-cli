@@ -13,6 +13,15 @@ includes the program fingerprint, the program's `factsPerPredicateLimit`,
 predicate declarations and normalized rules. The fact limit is separate
 from the temporary inspection session's capacities.
 
+The policy's `summary.reachableUnconditionedDynamicPairs` counts
+`CARDINALITY_RISK` findings with `queryReachable: true` and
+`conditioning: "unconditioned"`. Use this count to track exposed
+unconditioned pairs across policy revisions. `summary.byCode` counts every
+finding by code and conditioning level, including zeros and findings outside
+the query dependency graph. Counts describe rule structure. They do not
+estimate execution cost. Text prints the summary before the findings and
+lists unconditioned findings first.
+
 `authorizedQuery` comes from the SDK's effective query list, including
 manifest restrictions. `queryReachable` marks the predicates and rules in
 the transitive dependencies of those queries. The graph follows positive,
@@ -43,8 +52,12 @@ it is the program's per-predicate limit (`program-limit`). The finding's
 their product would overflow an unsigned 64-bit integer. This bounds
 possible fact pairs before constraints and filters. It gives no count of
 distinct derived facts or of the operations a backend performs.
+`compiledPairMayExceedFactLimit` is true only for two compiled relations
+whose product is strictly greater than `factsPerPredicateLimit`, including
+products too large to represent. This is a possible capacity issue. Constraints
+can discard pairs and projection can collapse multiple pairs to one fact.
 
-A pair is `query-conditioned` when one other positive input occurrence binds
+A pair is `input-conditioned` when one other positive input occurrence binds
 all shared variables and all rule-head variables used by the pair,
 including at least one independent head variable on each side. It is
 `partially-conditioned` if an occurrence binds at least one head variable
@@ -55,7 +68,14 @@ bindings through other rules or depend on a predicate's name.
 `conditionedBy` shows each such occurrence, its bindings within the pair
 and the remaining independent variables on each side. The pair reports
 the strongest of its individual conditions. Multiple input occurrences
-are not combined into a single request.
+are not combined into a single binding source.
+
+A `deliver(R) :- request(U,A,G,T), member(G,R), U != R.` rule can still
+report an unconditioned `request/4 × member/2` pair. The input occurrence
+is itself one side of the pair, and the analyzer cannot infer that a
+caller supplies only one request. If it does, the pair grows only with
+membership for that request. This is a known false positive for that
+input shape.
 
 Variable references use rule-local IDs, with a source name when the SDK
 supplies one. The tuple (policy index, rule index, left body index, right
