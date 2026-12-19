@@ -56,14 +56,26 @@ maelys-datalog analyze --domain cli/tests/fixtures/cardinality.domain.json \
   cli/tests/fixtures/cardinality-full.dl --format json
 ```
 
-Install the published command from the Maelys Homebrew tap:
+## Install with Homebrew
 
 ```sh
+brew trust maelys-dev/tap
 brew install maelys-dev/tap/maelys-datalog
 ```
 
-To build from source, materialize the pinned checkouts and export the line
-printed by the generated checkout script:
+The CLI formula depends on `libmaelys-datalog`, which is published in the same
+non-official tap. Homebrew requires explicit trust for non-official taps by
+default starting with [Homebrew 6.0.0](https://brew.sh/2026/06/11/homebrew-6.0.0/).
+On older Homebrew versions without `brew trust`, run only the install command.
+
+To trust only the dependency, run
+`brew trust --formula maelys-dev/tap/libmaelys-datalog` before installing.
+The fully qualified install command grants trust to the CLI formula itself.
+
+## Build from source
+
+Materialize the pinned checkouts and export the line printed by the generated
+checkout script.
 
 ```sh
 sh scripts/checkout-dependencies.sh /tmp/maelys-datalog-cli-dependencies
