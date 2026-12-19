@@ -1118,11 +1118,21 @@
           "outputMode": "json-envelope",
           "outputSchema": {
             "$defs": {
+              "conditioning": {
+                "enum": [
+                  "unconditioned",
+                  "partially-conditioned",
+                  "query-conditioned"
+                ]
+              },
               "diagnostic": {
                 "additionalProperties": false,
                 "properties": {
                   "code": {
-                    "const": "CARDINALITY_RISK"
+                    "enum": [
+                      "CARDINALITY_RISK",
+                      "CARDINALITY_BOUNDED"
+                    ]
                   },
                   "conditionedBy": {
                     "items": {
@@ -1136,6 +1146,12 @@
                         "bodyIndex": {
                           "minimum": 0,
                           "type": "integer"
+                        },
+                        "conditioning": {
+                          "enum": [
+                            "partially-conditioned",
+                            "query-conditioned"
+                          ]
                         },
                         "leftRemaining": {
                           "items": {
@@ -1166,11 +1182,15 @@
                         "bodyIndex",
                         "variables",
                         "leftRemaining",
-                        "rightRemaining"
+                        "rightRemaining",
+                        "conditioning"
                       ],
                       "type": "object"
                     },
                     "type": "array"
+                  },
+                  "conditioning": {
+                    "$ref": "#/$defs/conditioning"
                   },
                   "left": {
                     "$ref": "#/$defs/occurrence"
@@ -1180,6 +1200,13 @@
                       "$ref": "#/$defs/variable"
                     },
                     "type": "array"
+                  },
+                  "pairCombinationsUpperBound": {
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
                   },
                   "queryReachable": {
                     "type": "boolean"
@@ -1220,7 +1247,9 @@
                   "sharedVariables",
                   "leftOnlyVariables",
                   "rightOnlyVariables",
-                  "conditionedBy"
+                  "conditionedBy",
+                  "conditioning",
+                  "pairCombinationsUpperBound"
                 ],
                 "type": "object"
               },
@@ -1236,6 +1265,16 @@
                     "minimum": 0,
                     "type": "integer"
                   },
+                  "boundSource": {
+                    "enum": [
+                      "compiled-policy-facts",
+                      "program-limit"
+                    ]
+                  },
+                  "factUpperBound": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "predicate": {
                     "minLength": 1,
                     "type": "string"
@@ -1244,7 +1283,9 @@
                 "required": [
                   "predicate",
                   "arity",
-                  "bodyIndex"
+                  "bodyIndex",
+                  "factUpperBound",
+                  "boundSource"
                 ],
                 "type": "object"
               },
@@ -1268,13 +1309,6 @@
                   "index": {
                     "minimum": 0,
                     "type": "integer"
-                  },
-                  "pairCombinationsUpperBound": {
-                    "minimum": 0,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
                   },
                   "policyId": {
                     "minLength": 1,
@@ -1303,7 +1337,6 @@
                   "domain",
                   "programFingerprint",
                   "factsPerPredicateLimit",
-                  "pairCombinationsUpperBound",
                   "predicates",
                   "rules",
                   "diagnostics"
@@ -1320,6 +1353,10 @@
                   },
                   "authorizedQuery": {
                     "type": "boolean"
+                  },
+                  "compiledFactCount": {
+                    "minimum": 0,
+                    "type": "integer"
                   },
                   "predicate": {
                     "minLength": 1,
@@ -1341,7 +1378,8 @@
                   "arity",
                   "role",
                   "authorizedQuery",
-                  "queryReachable"
+                  "queryReachable",
+                  "compiledFactCount"
                 ],
                 "type": "object"
               },
@@ -3198,16 +3236,26 @@
             "\nHint: ": "\nConseil : ",
             "\nRule ": "\nLa r\u00e8gle ",
             "\nThe explanation is incomplete: an exploration limit was reached.\n": "\nL\u2019explication est incompl\u00e8te : une limite d\u2019exploration a \u00e9t\u00e9 atteinte.\n",
-            "    A matching input fact can constrain both sides of this pair.\n": "    Un fait d\u2019entr\u00e9e correspondant peut contraindre les deux c\u00f4t\u00e9s de cette paire.\n",
+            "      Bound variables: ": "      Variables li\u00e9es : ",
+            "      Free variables: ": "      Variables libres : ",
+            "    At least one side contains only compiled policy facts.\n": "    Au moins un c\u00f4t\u00e9 contient uniquement des faits compil\u00e9s de la politique.\n",
+            "    Conditioned per request by %s/%zu (body occurrence %zu).\n": "    Contrainte par chaque demande via %s/%zu (occurrence %zu dans le corps).\n",
+            "    Free variables: ": "    Variables libres : ",
+            "    No input fact constrains the pair's head variables.\n": "    Aucun fait d\u2019entr\u00e9e ne contraint les variables de t\u00eate de cette paire.\n",
             "    Outside the dependencies of authorized queries.\n": "    Hors des d\u00e9pendances des requ\u00eates autoris\u00e9es.\n",
+            "    Pair upper bound unavailable.\n": "    Borne du nombre de paires indisponible.\n",
+            "    Pair upper bound: ": "    Borne du nombre de paires : ",
+            "    Partially conditioned by %s/%zu (body occurrence %zu).\n": "    Partiellement contrainte par %s/%zu (occurrence %zu dans le corps).\n",
+            "    Shared variables: ": "    Variables communes : ",
+            "    Source: line %zu, column %zu\n": "    Source : ligne %zu, colonne %zu\n",
             "  %zu predicates, %zu policy facts, %zu rules\n  program limits: input=%zu, derived=%zu, per predicate=%zu\n  inspection capacity: symbols=%zu, text bytes=%zu\n  No facts are loaded or derived during inspection.\n": "  %zu pr\u00e9dicats, %zu faits de politique, %zu r\u00e8gles\n  limites du programme : entr\u00e9e=%zu, d\u00e9riv\u00e9s=%zu, par pr\u00e9dicat=%zu\n  capacit\u00e9s d\u2019inspection : symboles=%zu, octets de texte=%zu\n  L\u2019inspection ne charge ni ne d\u00e9duit de faits.\n",
             "  (no authorized queries)\n": "  (aucune requ\u00eate autoris\u00e9e)\n",
             "  (none)\n": "  (aucun fait)\n",
             "  Already satisfied: ": "  D\u00e9j\u00e0 satisfait : ",
             "  Diagnostic depth: ": "  Profondeur du diagnostic : ",
-            "  No potential quadratic join flagged.\n": "  Aucune jointure potentiellement quadratique signal\u00e9e.\n",
+            "  No candidate join flagged.\n": "  Aucune jointure candidate signal\u00e9e.\n",
             "  With ": "  Avec ",
-            "  [CARDINALITY_RISK] Rule %zu (%s/%zu): %s/%zu and %s/%zu may produce many pairs.\n": "  [CARDINALITY_RISK] R\u00e8gle %zu (%s/%zu) : %s/%zu et %s/%zu peuvent former de nombreuses paires.\n",
+            "  [%s] Rule %zu (%s/%zu): %s/%zu \u00d7 %s/%zu (body occurrences %zu and %zu)\n": "  [%s] R\u00e8gle %zu (%s/%zu) : %s/%zu \u00d7 %s/%zu (occurrences %zu et %zu dans le corps)\n",
             " (derived fact)": " (fait d\u00e9duit)",
             " (domain ": " (domaine ",
             " (input fact)": " (fait d\u2019entr\u00e9e)",
@@ -3242,6 +3290,7 @@
             "Exploration counts: ": "Comptes de l\u2019exploration : ",
             "Find potential quadratic joins and query dependencies in compiled policies without solving. Findings are advisory. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "Rep\u00e9rer les jointures potentiellement quadratiques et les d\u00e9pendances des requ\u00eates dans les politiques compil\u00e9es sans les \u00e9valuer. Les alertes sont informatives. Les erreurs JSON vont sur stderr. Ajouter 2>&1 pour r\u00e9cup\u00e9rer les deux enveloppes.",
             "Identifier for the source policy (default: cli).": "Identifiant de la politique source (par d\u00e9faut : cli).",
+            "Input size and uniqueness are unknown. Pair bounds describe possible combinations before filtering.\n": "Le volume et l\u2019unicit\u00e9 des donn\u00e9es d\u2019entr\u00e9e sont inconnus. Les bornes portent sur les paires possibles avant filtrage.\n",
             "Inspect the RBAC compiled policy and its authorized queries.": "Inspecter la politique RBAC compil\u00e9e et ses requ\u00eates autoris\u00e9es.",
             "Inspect the enabled policies of a multi-domain manifest.": "Inspecter les politiques actives d\u2019un manifeste multi-domaines.",
             "JSON file declaring the domain, predicates and atoms.": "Fichier JSON d\u00e9clarant le domaine, ses pr\u00e9dicats et ses atomes.",
@@ -3290,7 +3339,6 @@
             "The policy identifier is part of its fingerprint (default: cli).": "L\u2019identifiant de politique entre dans son empreinte (par d\u00e9faut : cli).",
             "The sum condition holds for ": "La condition de somme est satisfaite pour ",
             "The sum differs from the requested value: ": "La somme diff\u00e8re de la valeur demand\u00e9e : ",
-            "These findings describe rule structure. Data, join order and distinct result counts can change the outcome.\n": "Ces constats d\u00e9crivent la structure des r\u00e8gles. Les donn\u00e9es, l\u2019ordre des jointures et le nombre de r\u00e9sultats distincts peuvent changer le r\u00e9sultat.\n",
             "This does not prove that the fact cannot be derived.\n": "Cela ne prouve pas que le fait ne peut pas \u00eatre d\u00e9duit.\n",
             "Unable to serialize diagnostic details.": "Impossible de s\u00e9rialiser les d\u00e9tails du diagnostic.",
             "Use --raw for the original document. --field document escapes newlines in text and is unavailable with --format json.": "Utiliser --raw pour le document original. --field document \u00e9chappe les sauts de ligne en texte et ne s\u2019utilise pas avec --format json.",
@@ -3341,6 +3389,7 @@
             "invalid predicate name, role or arity": "nom, r\u00f4le ou arit\u00e9 du pr\u00e9dicat invalide",
             "invalid query term": "terme de requ\u00eate invalide",
             "manifest file not found: %s": "fichier de manifeste introuvable : %s",
+            "none": "aucune",
             "out of memory": "m\u00e9moire insuffisante",
             "policy ": "politique ",
             "policy file not found: %s": "fichier de politique introuvable : %s",

@@ -27,25 +27,42 @@ positive input atom, with their intersection with the rule head in
 `headVariables`. These sets describe bindings for one matching fact.
 They imply neither a single request nor uniqueness in any predicate.
 
-A `CARDINALITY_RISK` names two positive body occurrences. Both sides
-have variables that are independent of the other side. The shape is
-`many-to-many` when there are shared variables and `cartesian` when
-there are none. `conditionedBy` identifies other positive input atoms
-that bind at least one independent variable on each side. It also
-lists the remaining independent variables on each side after that binding.
-These are local observations for one normalized rule. Variable references
-use rule-local IDs, with a source name only when the SDK supplies one.
-The tuple (policy index, rule index, left body index, right body index)
-identifies a finding within a report. For identical programs the order is
-deterministic.
+Each finding names two positive body occurrences. Both sides have variables
+independent of the other side. The shape is `many-to-many` when they share
+variables and `cartesian` when they do not. Findings with two dynamic
+relations use `CARDINALITY_RISK`. When at least one side contains only
+compiled policy facts, `CARDINALITY_BOUNDED` records the pair separately
+from the risks of quadratic growth with runtime data.
 
-The policy report's `pairCombinationsUpperBound` is the square of its
-per-predicate fact ceiling when available and representable, or `null`.
-It bounds potential pairs of facts in two positive occurrences under that
-ceiling. It does not predict distinct derived facts, a capacity overflow
-or the number of operations a backend performs. A finding assumes that
-both sides can have multiple matching facts. Other atoms, constants,
-filters, repeated variables or the input distribution can reduce the
-combinations. The CLI does not infer join order, cost, runtime
-cardinalities, keys or equivalence between policy rewrites. An empty
-diagnostic list means no pair matched this heuristic.
+`compiledFactCount` counts compiled facts by predicate name and arity from
+the public SDK. Each side of a finding reports its `factUpperBound` and
+`boundSource`. For a policy-fact relation the bound is its compiled count
+(`compiled-policy-facts`), including zero. For an input or derived relation
+it is the program's per-predicate limit (`program-limit`). The finding's
+`pairCombinationsUpperBound` multiplies the two bounds, or is `null` if
+their product would overflow an unsigned 64-bit integer. This bounds
+possible fact pairs before constraints and filters. It gives no count of
+distinct derived facts or of the operations a backend performs.
+
+A pair is `query-conditioned` when one other positive input occurrence binds
+all shared variables and all rule-head variables used by the pair,
+including at least one independent head variable on each side. It is
+`partially-conditioned` if an occurrence binds at least one head variable
+of the pair and the preceding condition
+is unmet. Without such an occurrence it is `unconditioned`. These labels
+refer to a matching input fact in the current rule. They do not propagate
+bindings through other rules or depend on a predicate's name.
+`conditionedBy` shows each such occurrence, its bindings within the pair
+and the remaining independent variables on each side. The pair reports
+the strongest of its individual conditions. Multiple input occurrences
+are not combined into a single request.
+
+Variable references use rule-local IDs, with a source name when the SDK
+supplies one. The tuple (policy index, rule index, left body index, right
+body index) identifies a finding within a report. For identical programs
+the order is deterministic. The text shows the one-based occurrence
+numbers and SDK source location when available.
+
+The analysis does not infer uniqueness, actual cardinalities, execution
+order, cost, capacity overflow or equivalence between policy rewrites.
+An empty diagnostic list means no pair matched this heuristic.

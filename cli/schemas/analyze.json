@@ -52,7 +52,6 @@
         "domain",
         "programFingerprint",
         "factsPerPredicateLimit",
-        "pairCombinationsUpperBound",
         "predicates",
         "rules",
         "diagnostics"
@@ -76,13 +75,6 @@
         },
         "factsPerPredicateLimit": {
           "type": "integer",
-          "minimum": 0
-        },
-        "pairCombinationsUpperBound": {
-          "type": [
-            "integer",
-            "null"
-          ],
           "minimum": 0
         },
         "predicates": {
@@ -113,7 +105,8 @@
         "arity",
         "role",
         "authorizedQuery",
-        "queryReachable"
+        "queryReachable",
+        "compiledFactCount"
       ],
       "properties": {
         "predicate": {
@@ -137,6 +130,10 @@
         },
         "queryReachable": {
           "type": "boolean"
+        },
+        "compiledFactCount": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -289,11 +286,16 @@
         "sharedVariables",
         "leftOnlyVariables",
         "rightOnlyVariables",
-        "conditionedBy"
+        "conditionedBy",
+        "conditioning",
+        "pairCombinationsUpperBound"
       ],
       "properties": {
         "code": {
-          "const": "CARDINALITY_RISK"
+          "enum": [
+            "CARDINALITY_RISK",
+            "CARDINALITY_BOUNDED"
+          ]
         },
         "ruleIndex": {
           "type": "integer",
@@ -343,7 +345,8 @@
               "bodyIndex",
               "variables",
               "leftRemaining",
-              "rightRemaining"
+              "rightRemaining",
+              "conditioning"
             ],
             "properties": {
               "predicate": {
@@ -376,9 +379,25 @@
                 "items": {
                   "$ref": "#/$defs/variable"
                 }
+              },
+              "conditioning": {
+                "enum": [
+                  "partially-conditioned",
+                  "query-conditioned"
+                ]
               }
             }
           }
+        },
+        "conditioning": {
+          "$ref": "#/$defs/conditioning"
+        },
+        "pairCombinationsUpperBound": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
         }
       }
     },
@@ -388,7 +407,9 @@
       "required": [
         "predicate",
         "arity",
-        "bodyIndex"
+        "bodyIndex",
+        "factUpperBound",
+        "boundSource"
       ],
       "properties": {
         "predicate": {
@@ -403,6 +424,16 @@
         "bodyIndex": {
           "type": "integer",
           "minimum": 0
+        },
+        "factUpperBound": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "boundSource": {
+          "enum": [
+            "compiled-policy-facts",
+            "program-limit"
+          ]
         }
       }
     },
@@ -423,6 +454,13 @@
           "minLength": 1
         }
       }
+    },
+    "conditioning": {
+      "enum": [
+        "unconditioned",
+        "partially-conditioned",
+        "query-conditioned"
+      ]
     }
   }
 }

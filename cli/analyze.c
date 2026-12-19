@@ -6,6 +6,7 @@
 
 typedef struct {
     maelys_datalog_predicate_t predicate;
+    size_t compiled_facts;
     int query;
     int reachable;
 } predicate_t;
@@ -52,6 +53,14 @@ static maelys_datalog_status_t read_program(analysis_t *analysis) {
     for (size_t i = 0; i < analysis->info.predicate_count; ++i) {
         rc = maelys_datalog_program_predicate(analysis->program, i, &analysis->predicates[i].predicate);
         if (rc != MAELYS_DATALOG_STATUS_OK) return rc;
+    }
+    for (size_t i = 0; i < analysis->info.fact_count; ++i) {
+        maelys_datalog_ir_atom_t fact;
+        rc = maelys_datalog_program_fact(analysis->program, i, &fact);
+        if (rc != MAELYS_DATALOG_STATUS_OK) return rc;
+        size_t index = predicate_index(analysis, fact.predicate, fact.arity);
+        if (index == SIZE_MAX) return MAELYS_DATALOG_STATUS_INTERNAL;
+        ++analysis->predicates[index].compiled_facts;
     }
     size_t query_count = 0;
     rc = maelys_datalog_program_query_count(analysis->program, &query_count);
@@ -105,11 +114,23 @@ static void predicate_json(maelys_cli_json_writer_t *json, const char *name, siz
     (void)maelys_cli_json_key_unsigned(json, "arity", arity);
 }
 
-static void atom_reference(maelys_cli_json_writer_t *json, const maelys_datalog_ir_atom_t *atom,
-                           size_t body_index) {
+static int compiled_relation(const predicate_t *entry) {
+    return (entry->predicate.flags & MAELYS_DATALOG_PREDICATE_POLICY_FACT) != 0;
+}
+
+static uint64_t relation_bound(const analysis_t *analysis, const predicate_t *entry) {
+    return compiled_relation(entry) ? entry->compiled_facts : analysis->info.max_facts_per_predicate;
+}
+
+static void atom_reference(maelys_cli_json_writer_t *json, const analysis_t *analysis,
+                           const rule_t *rule, size_t index, uint64_t bound) {
+    const predicate_t *entry = &analysis->predicates[rule->dependencies[index]];
     (void)maelys_cli_json_begin_object(json);
-    predicate_json(json, atom->predicate, atom->arity);
-    (void)maelys_cli_json_key_unsigned(json, "bodyIndex", body_index);
+    predicate_json(json, entry->predicate.name, entry->predicate.arity);
+    (void)maelys_cli_json_key_unsigned(json, "bodyIndex", index);
+    (void)maelys_cli_json_key_unsigned(json, "factUpperBound", bound);
+    (void)maelys_cli_json_key_string(json, "boundSource",
+        compiled_relation(entry) ? "compiled-policy-facts" : "program-limit");
     (void)maelys_cli_json_end_object(json);
 }
 
@@ -197,46 +218,110 @@ static void rules_json(maelys_cli_json_writer_t *json, const analysis_t *analysi
     (void)maelys_cli_json_end_array(json);
 }
 
-static int risk_json(maelys_cli_json_writer_t *json, const analysis_t *analysis, size_t rule_index,
-                     size_t left, size_t right, uint32_t left_vars, uint32_t right_vars) {
+static const char *conditioning_name(datalog_cli_conditioning_t kind) {
+    switch (kind) {
+    case DATALOG_CLI_QUERY_CONDITIONED: return "query-conditioned";
+    case DATALOG_CLI_PARTIALLY_CONDITIONED: return "partially-conditioned";
+    case DATALOG_CLI_UNCONDITIONED: return "unconditioned";
+    }
+    return "unconditioned";
+}
+
+static void condition_join(const analysis_t *analysis, const rule_t *rule,
+                           datalog_cli_join_t *join) {
+    uint32_t head_vars = variables(&rule->ir.head);
+    uint32_t left_keys = head_vars & join->left_only;
+    uint32_t right_keys = head_vars & join->right_only;
+    uint32_t head_keys = left_keys | right_keys | (head_vars & join->shared);
+    for (size_t i = 0; i < rule->ir.body_count; ++i) {
+        if (i == join->left || i == join->right || !input_literal(analysis, rule, i)) continue;
+        uint32_t bound = variables(&rule->ir.body[i].atom);
+        if (!(bound & head_keys)) continue;
+        datalog_cli_conditioning_t kind = DATALOG_CLI_PARTIALLY_CONDITIONED;
+        if (left_keys && right_keys && !((head_keys | join->shared) & ~bound))
+            kind = DATALOG_CLI_QUERY_CONDITIONED;
+        join->conditions[join->condition_count++] = (datalog_cli_join_condition_t){
+            .body_index = i, .kind = kind,
+            .bound = bound & (join->shared | join->left_only | join->right_only),
+            .left_remaining = join->left_only & ~bound,
+            .right_remaining = join->right_only & ~bound,
+        };
+        if (kind > join->conditioning) join->conditioning = kind;
+    }
+}
+
+static void join_json(maelys_cli_json_writer_t *json, const analysis_t *analysis, size_t rule_index,
+                      const datalog_cli_join_t *join) {
     const rule_t *rule = &analysis->rules[rule_index];
-    uint32_t shared = left_vars & right_vars;
     (void)maelys_cli_json_begin_object(json);
-    (void)maelys_cli_json_key_string(json, "code", "CARDINALITY_RISK");
+    (void)maelys_cli_json_key_string(json, "code", join->fixed_relation ? "CARDINALITY_BOUNDED" : "CARDINALITY_RISK");
     (void)maelys_cli_json_key_unsigned(json, "ruleIndex", rule_index);
-    (void)maelys_cli_json_key_string(json, "shape", shared ? "many-to-many" : "cartesian");
-    (void)maelys_cli_json_key_boolean(json, "queryReachable", analysis->predicates[rule->head].reachable);
+    (void)maelys_cli_json_key_string(json, "shape", join->shared ? "many-to-many" : "cartesian");
+    (void)maelys_cli_json_key_boolean(json, "queryReachable", join->reachable);
+    (void)maelys_cli_json_key_string(json, "conditioning", conditioning_name(join->conditioning));
+    (void)maelys_cli_json_key(json, "pairCombinationsUpperBound");
+    if (join->bound_available) (void)maelys_cli_json_unsigned(json, join->pair_bound);
+    else (void)maelys_cli_json_null(json);
     (void)maelys_cli_json_key(json, "left");
-    atom_reference(json, &rule->ir.body[left].atom, left);
+    atom_reference(json, analysis, rule, join->left, join->left_bound);
     (void)maelys_cli_json_key(json, "right");
-    atom_reference(json, &rule->ir.body[right].atom, right);
-    variable_list(json, "sharedVariables", analysis, rule_index, shared);
-    variable_list(json, "leftOnlyVariables", analysis, rule_index, left_vars & ~shared);
-    variable_list(json, "rightOnlyVariables", analysis, rule_index, right_vars & ~shared);
+    atom_reference(json, analysis, rule, join->right, join->right_bound);
+    variable_list(json, "sharedVariables", analysis, rule_index, join->shared);
+    variable_list(json, "leftOnlyVariables", analysis, rule_index, join->left_only);
+    variable_list(json, "rightOnlyVariables", analysis, rule_index, join->right_only);
     (void)maelys_cli_json_key(json, "conditionedBy");
     (void)maelys_cli_json_begin_array(json);
-    int conditioned = 0;
-    for (size_t i = 0; i < rule->ir.body_count; ++i) {
-        if (i == left || i == right || !input_literal(analysis, rule, i)) continue;
-        const maelys_datalog_ir_atom_t *atom = &rule->ir.body[i].atom;
-        uint32_t bound = variables(atom);
-        if (!(bound & left_vars & ~shared) || !(bound & right_vars & ~shared)) continue;
+    for (size_t i = 0; i < join->condition_count; ++i) {
+        const datalog_cli_join_condition_t *condition = &join->conditions[i];
+        const maelys_datalog_ir_atom_t *atom = &rule->ir.body[condition->body_index].atom;
         (void)maelys_cli_json_begin_object(json);
         predicate_json(json, atom->predicate, atom->arity);
-        (void)maelys_cli_json_key_unsigned(json, "bodyIndex", i);
-        variable_list(json, "variables", analysis, rule_index, bound & (left_vars | right_vars));
-        variable_list(json, "leftRemaining", analysis, rule_index, left_vars & ~(shared | bound));
-        variable_list(json, "rightRemaining", analysis, rule_index, right_vars & ~(shared | bound));
+        (void)maelys_cli_json_key_unsigned(json, "bodyIndex", condition->body_index);
+        (void)maelys_cli_json_key_string(json, "conditioning", conditioning_name(condition->kind));
+        variable_list(json, "variables", analysis, rule_index, condition->bound);
+        variable_list(json, "leftRemaining", analysis, rule_index, condition->left_remaining);
+        variable_list(json, "rightRemaining", analysis, rule_index, condition->right_remaining);
         (void)maelys_cli_json_end_object(json);
-        conditioned = 1;
     }
     (void)maelys_cli_json_end_array(json);
     (void)maelys_cli_json_end_object(json);
-    return conditioned;
+}
+
+static void analyze_joins(const analysis_t *analysis, maelys_cli_json_writer_t *json,
+                          datalog_cli_join_fn report, void *user) {
+    for (size_t i = 0; i < analysis->info.rule_count; ++i) {
+        const rule_t *rule = &analysis->rules[i];
+        for (size_t left = 0; left < rule->ir.body_count; ++left) {
+            if (rule->ir.body[left].kind != MAELYS_DATALOG_IR_ATOM) continue;
+            uint32_t left_vars = variables(&rule->ir.body[left].atom);
+            for (size_t right = left + 1; right < rule->ir.body_count; ++right) {
+                if (rule->ir.body[right].kind != MAELYS_DATALOG_IR_ATOM) continue;
+                uint32_t right_vars = variables(&rule->ir.body[right].atom);
+                if (!(left_vars & ~right_vars) || !(right_vars & ~left_vars)) continue;
+                const predicate_t *a = &analysis->predicates[rule->dependencies[left]];
+                const predicate_t *b = &analysis->predicates[rule->dependencies[right]];
+                datalog_cli_join_t join = {
+                    .left = left, .right = right,
+                    .shared = left_vars & right_vars,
+                    .left_only = left_vars & ~right_vars,
+                    .right_only = right_vars & ~left_vars,
+                    .left_bound = relation_bound(analysis, a),
+                    .right_bound = relation_bound(analysis, b),
+                    .fixed_relation = compiled_relation(a) || compiled_relation(b),
+                    .reachable = analysis->predicates[rule->head].reachable,
+                };
+                join.bound_available = !join.right_bound || join.left_bound <= UINT64_MAX / join.right_bound;
+                if (join.bound_available) join.pair_bound = join.left_bound * join.right_bound;
+                condition_join(analysis, rule, &join);
+                join_json(json, analysis, i, &join);
+                report(user, analysis->program, i, &rule->ir, &join);
+            }
+        }
+    }
 }
 
 maelys_datalog_status_t datalog_cli_analyze(const maelys_datalog_program_t *program,
-    size_t policy_index, maelys_cli_json_writer_t *json, datalog_cli_risk_fn report, void *user) {
+    size_t policy_index, maelys_cli_json_writer_t *json, datalog_cli_join_fn report, void *user) {
     analysis_t analysis = {.program = program};
     maelys_datalog_status_t rc = read_program(&analysis);
     if (rc != MAELYS_DATALOG_STATUS_OK) goto done;
@@ -247,12 +332,6 @@ maelys_datalog_status_t datalog_cli_analyze(const maelys_datalog_program_t *prog
     (void)maelys_cli_json_key_string(json, "domain", analysis.info.domain);
     (void)maelys_cli_json_key_string(json, "programFingerprint", analysis.info.fingerprint);
     (void)maelys_cli_json_key_unsigned(json, "factsPerPredicateLimit", analysis.info.max_facts_per_predicate);
-    uint64_t limit = analysis.info.max_facts_per_predicate;
-    (void)maelys_cli_json_key(json, "pairCombinationsUpperBound");
-    if (limit && limit <= UINT64_MAX / limit)
-        (void)maelys_cli_json_unsigned(json, limit * limit);
-    else
-        (void)maelys_cli_json_null(json);
     (void)maelys_cli_json_key(json, "predicates");
     (void)maelys_cli_json_begin_array(json);
     for (size_t i = 0; i < analysis.info.predicate_count; ++i) {
@@ -263,6 +342,7 @@ maelys_datalog_status_t datalog_cli_analyze(const maelys_datalog_program_t *prog
         (void)maelys_cli_json_begin_object(json);
         predicate_json(json, entry->predicate.name, entry->predicate.arity);
         (void)maelys_cli_json_key_string(json, "role", role);
+        (void)maelys_cli_json_key_unsigned(json, "compiledFactCount", entry->compiled_facts);
         (void)maelys_cli_json_key_boolean(json, "authorizedQuery", entry->query);
         (void)maelys_cli_json_key_boolean(json, "queryReachable", entry->reachable);
         (void)maelys_cli_json_end_object(json);
@@ -271,21 +351,7 @@ maelys_datalog_status_t datalog_cli_analyze(const maelys_datalog_program_t *prog
     rules_json(json, &analysis);
     (void)maelys_cli_json_key(json, "diagnostics");
     (void)maelys_cli_json_begin_array(json);
-    for (size_t i = 0; i < analysis.info.rule_count; ++i) {
-        const rule_t *rule = &analysis.rules[i];
-        for (size_t left = 0; left < rule->ir.body_count; ++left) {
-            if (rule->ir.body[left].kind != MAELYS_DATALOG_IR_ATOM) continue;
-            uint32_t left_vars = variables(&rule->ir.body[left].atom);
-            for (size_t right = left + 1; right < rule->ir.body_count; ++right) {
-                if (rule->ir.body[right].kind != MAELYS_DATALOG_IR_ATOM) continue;
-                uint32_t right_vars = variables(&rule->ir.body[right].atom);
-                if (!(left_vars & ~right_vars) || !(right_vars & ~left_vars)) continue;
-                int conditioned = risk_json(json, &analysis, i, left, right, left_vars, right_vars);
-                report(user, i, &rule->ir, left, right,
-                       analysis.predicates[rule->head].reachable, conditioned);
-            }
-        }
-    }
+    analyze_joins(&analysis, json, report, user);
     (void)maelys_cli_json_end_array(json);
     (void)maelys_cli_json_end_object(json);
 done:

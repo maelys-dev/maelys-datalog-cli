@@ -1043,7 +1043,6 @@ def static_cardinality_analysis():
         assert entry["programFingerprint"] == inspected["programFingerprint"]
         limit = inspected["programLimits"]["factsPerPredicate"]
         assert entry["factsPerPredicateLimit"] == limit
-        assert entry["pairCombinationsUpperBound"] == limit ** 2
         assert inspected["inspectionCapacity"]["inputFacts"] == 0
         assert [p["predicate"] for p in entry["predicates"] if p["authorizedQuery"]] == ["outranks"]
         assert run("analyze", *args, "--lang", "fr") == report
@@ -1065,7 +1064,9 @@ def static_cardinality_analysis():
     assert names(risk["sharedVariables"]) == {"G"}
     assert names(risk["leftOnlyVariables"]) == {"U", "R1"}
     assert names(risk["rightOnlyVariables"]) == {"D", "R2"}
+    assert risk["conditioning"] == "unconditioned"
     assert risk["conditionedBy"] == []
+    assert risk["pairCombinationsUpperBound"] == full["factsPerPredicateLimit"] ** 2
     hierarchy, = [p for p in full["predicates"] if p["predicate"] == "hierarchy"]
     assert hierarchy["role"] == "idb" and hierarchy["queryReachable"]
     assert not hierarchy["authorizedQuery"]
@@ -1162,6 +1163,102 @@ def static_cardinality_analysis():
         assert run("analyze", *args, exit_code=1)["code"] == "NOT_FOUND"
 
 
+def cardinality_compiled_facts():
+    with tempfile.TemporaryDirectory() as temp:
+        predicates = [
+            {"name": "p", "arity": 1, "role": "policy_fact"},
+            {"name": "q", "arity": 1, "role": "edb"},
+            {"name": "ok", "arity": 1, "role": "idb", "query": True},
+            {"name": "total", "arity": 1, "role": "idb", "query": True},
+        ]
+        domain = temporary_file(temp, "domain.json", json.dumps({
+            "format": "maelys-datalog-domain-v1", "name": "compiled_bounds",
+            "predicates": predicates, "atoms": [],
+        }))
+        inputs = temporary_file(temp, "facts.dl", "")
+        for count in (0, 64, 65, 128):
+            source = "".join(f"p({i}).\n" for i in range(count))
+            policy = temporary_file(temp, "counts.dl", source +
+                "ok(1) :- p(X), p(Y).\ntotal(N) :- count(X, p(X), N).\n")
+            args = ("--domain", domain, policy)
+            entry, = run("analyze", *args)["policies"]
+            assert "pairCombinationsUpperBound" not in entry
+            p, = [item for item in entry["predicates"] if item["predicate"] == "p"]
+            assert p["compiledFactCount"] == count
+            risk, = entry["diagnostics"]
+            assert risk["code"] == "CARDINALITY_BOUNDED"
+            assert risk["pairCombinationsUpperBound"] == count ** 2, risk
+            for side in ("left", "right"):
+                assert risk[side]["factUpperBound"] == count
+                assert risk[side]["boundSource"] == "compiled-policy-facts"
+            total = run("solve", *args, "--facts", inputs, "--query", "total")["queries"]
+            assert total[0]["facts"] == [[{"kind": "integer", "value": count}]]
+
+            policy.write_text(source + "ok(1) :- p(X), q(Y).\n")
+            entry, = run("analyze", *args)["policies"]
+            mixed, = entry["diagnostics"]
+            limit = entry["factsPerPredicateLimit"]
+            assert mixed["code"] == "CARDINALITY_BOUNDED"
+            assert mixed["left"]["factUpperBound"] == count
+            assert mixed["left"]["boundSource"] == "compiled-policy-facts"
+            assert mixed["right"]["factUpperBound"] == limit
+            assert mixed["right"]["boundSource"] == "program-limit"
+            assert mixed["pairCombinationsUpperBound"] == limit * count, mixed
+
+
+def cardinality_request_bindings():
+    domain = FIXTURE / "cardinality-request4.domain.json"
+    policy = FIXTURE / "cardinality-request4.dl"
+    args = ("--domain", domain, policy)
+    entry, = run("analyze", *args)["policies"]
+    ranks, = [p for p in entry["predicates"] if p["predicate"] == "role_rank"]
+    assert ranks["compiledFactCount"] == 3
+    role_pair, = [d for d in entry["diagnostics"]
+                  if d["left"]["predicate"] == d["right"]["predicate"] == "role"]
+    assert role_pair["code"] == "CARDINALITY_RISK"
+    assert role_pair["conditioning"] == "query-conditioned"
+    request, = role_pair["conditionedBy"]
+    assert (request["predicate"], request["arity"]) == ("request", 4)
+    assert request["conditioning"] == "query-conditioned"
+    assert {v["name"] for v in request["variables"]} == {"G", "U", "D"}
+    assert {v["name"] for v in request["leftRemaining"] + request["rightRemaining"]} == {"R1", "R2"}
+    for finding in entry["diagnostics"]:
+        if "role_rank" in (finding["left"]["predicate"], finding["right"]["predicate"]):
+            assert finding["code"] == "CARDINALITY_BOUNDED", finding
+    rank_pair, = [d for d in entry["diagnostics"]
+                  if d["left"]["predicate"] == d["right"]["predicate"] == "role_rank"]
+    assert rank_pair["pairCombinationsUpperBound"] == 9
+
+    english = text("analyze", *args, "--lang", "en")
+    french = text("analyze", *args, "--lang", "fr")
+    assert "role/3 × role/3" in english and "Source: line 5" in english
+    assert "Conditioned per request by request/4" in english
+    assert "Shared variables: G" in english and "Free variables: R1, R2" in english
+    assert "Contrainte par chaque demande via request/4" in french
+    assert "Source : ligne 5" in french
+    assert "Variables communes : G" in french and "Variables libres : R1, R2" in french
+
+    with tempfile.TemporaryDirectory() as temp:
+        partial = temporary_file(temp, "partial.dl",
+            "outranks(G,U,D) :- request(G,U,Other,Action), role(G,U,R1), role(G,D,R2).\n")
+        report, = run("analyze", "--domain", domain, partial)["policies"]
+        risk, = [d for d in report["diagnostics"]
+                 if d["left"]["predicate"] == d["right"]["predicate"] == "role"]
+        assert risk["conditioning"] == "partially-conditioned"
+        condition, = risk["conditionedBy"]
+        assert {v["name"] for v in condition["variables"]} == {"G", "U"}
+        assert {v["name"] for v in condition["rightRemaining"]} == {"D", "R2"}
+
+        partial.write_text(
+            "outranks(G,U,D) :- request(G,First,Second,Action), role(G,U,R1), role(G,D,R2).\n")
+        report, = run("analyze", "--domain", domain, partial)["policies"]
+        risk, = [d for d in report["diagnostics"]
+                 if d["left"]["predicate"] == d["right"]["predicate"] == "role"]
+        assert risk["conditioning"] == "partially-conditioned"
+        condition, = risk["conditionedBy"]
+        assert {v["name"] for v in condition["variables"]} == {"G"}
+
+
 def course_commands():
     rbac = FIXTURE / "rbac.domain.json"
     typed = FIXTURE / "typed.domain.json"
@@ -1223,6 +1320,8 @@ if __name__ == "__main__":
     manifest_loading()
     per_predicate_capacity()
     static_cardinality_analysis()
+    cardinality_compiled_facts()
+    cardinality_request_bindings()
     explanation_omitted_variable_names()
     course_commands()
     basic()

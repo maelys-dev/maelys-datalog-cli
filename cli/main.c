@@ -944,25 +944,81 @@ typedef struct {
     size_t count;
 } analyze_text_t;
 
-static void analyze_risk_text(void *user, size_t index, const maelys_datalog_ir_rule_t *rule,
-                              size_t left, size_t right, int reachable, int conditioned) {
+static void analyze_variable_text(analyze_text_t *text, const maelys_datalog_program_t *program,
+                                  size_t index, const char *label, uint32_t mask) {
+    human_append(text->out, human_translation(text->context, label));
+    if (!mask) human_append(text->out, human_translation(text->context, "none"));
+    int first = 1;
+    for (uint32_t id = 0; id < MAELYS_DATALOG_IR_MAX_VARIABLES; ++id) {
+        if (!(mask & (UINT32_C(1) << id))) continue;
+        if (!first) human_append(text->out, ", ");
+        first = 0;
+        const char *name = NULL;
+        if (maelys_datalog_program_rule_variable_name(program, index, id, &name)
+                == MAELYS_DATALOG_STATUS_OK) {
+            human_append(text->out, name);
+        } else {
+            char identifier[16];
+            (void)snprintf(identifier, sizeof identifier, "?%" PRIu32, id);
+            human_append(text->out, identifier);
+        }
+    }
+    human_append(text->out, "\n");
+}
+
+static void analyze_join_text(void *user, const maelys_datalog_program_t *program, size_t index,
+                              const maelys_datalog_ir_rule_t *rule, const datalog_cli_join_t *join) {
     analyze_text_t *text = user;
     const maelys_datalog_ir_atom_t *head = &rule->head;
-    const maelys_datalog_ir_atom_t *a = &rule->body[left].atom;
-    const maelys_datalog_ir_atom_t *b = &rule->body[right].atom;
+    const maelys_datalog_ir_atom_t *a = &rule->body[join->left].atom;
+    const maelys_datalog_ir_atom_t *b = &rule->body[join->right].atom;
     char line[512];
     int length = snprintf(line, sizeof line, human_translation(text->context,
-        "  [CARDINALITY_RISK] Rule %zu (%s/%zu): %s/%zu and %s/%zu may produce many pairs.\n"),
-        index + 1u, head->predicate, head->arity, a->predicate, a->arity, b->predicate, b->arity);
+        "  [%s] Rule %zu (%s/%zu): %s/%zu × %s/%zu (body occurrences %zu and %zu)\n"),
+        join->fixed_relation ? "CARDINALITY_BOUNDED" : "CARDINALITY_RISK",
+        index + 1u, head->predicate, head->arity, a->predicate, a->arity, b->predicate, b->arity,
+        join->left + 1u, join->right + 1u);
     if (length < 0 || (size_t)length >= sizeof line) {
         text->out->failed = 1;
         return;
     }
     human_appendn(text->out, line, (size_t)length);
-    if (conditioned)
+    if (rule->source.line && rule->source.column) {
+        (void)snprintf(line, sizeof line, human_translation(text->context,
+            "    Source: line %zu, column %zu\n"), rule->source.line, rule->source.column);
+        human_append(text->out, line);
+    }
+    if (join->bound_available) {
+        (void)snprintf(line, sizeof line, "%" PRIu64 " × %" PRIu64 " = %" PRIu64 "\n",
+                       join->left_bound, join->right_bound, join->pair_bound);
+        human_append(text->out, human_translation(text->context, "    Pair upper bound: "));
+        human_append(text->out, line);
+    } else {
+        human_append(text->out, human_translation(text->context, "    Pair upper bound unavailable.\n"));
+    }
+    analyze_variable_text(text, program, index, "    Shared variables: ", join->shared);
+    if (!join->condition_count) {
+        human_append(text->out, human_translation(text->context, "    No input fact constrains the pair's head variables.\n"));
+        analyze_variable_text(text, program, index, "    Free variables: ",
+                              join->left_only | join->right_only);
+    }
+    for (size_t i = 0; i < join->condition_count; ++i) {
+        const datalog_cli_join_condition_t *condition = &join->conditions[i];
+        const maelys_datalog_ir_atom_t *atom = &rule->body[condition->body_index].atom;
+        const char *label = condition->kind == DATALOG_CLI_QUERY_CONDITIONED
+            ? "    Conditioned per request by %s/%zu (body occurrence %zu).\n"
+            : "    Partially conditioned by %s/%zu (body occurrence %zu).\n";
+        (void)snprintf(line, sizeof line, human_translation(text->context, label),
+                       atom->predicate, atom->arity, condition->body_index + 1u);
+        human_append(text->out, line);
+        analyze_variable_text(text, program, index, "      Bound variables: ", condition->bound);
+        analyze_variable_text(text, program, index, "      Free variables: ",
+                              condition->left_remaining | condition->right_remaining | (join->shared & ~condition->bound));
+    }
+    if (join->fixed_relation)
         human_append(text->out, human_translation(text->context,
-            "    A matching input fact can constrain both sides of this pair.\n"));
-    if (!reachable)
+            "    At least one side contains only compiled policy facts.\n"));
+    if (!join->reachable)
         human_append(text->out, human_translation(text->context,
             "    Outside the dependencies of authorized queries.\n"));
     ++text->count;
@@ -987,12 +1043,12 @@ static int command_analyze(maelys_cli_context_t *context) {
     (void)maelys_cli_json_key_string(&json, "confidence", "structural-heuristic");
     (void)maelys_cli_json_key(&json, "assumptions");
     (void)maelys_cli_json_begin_array(&json);
-    (void)maelys_cli_json_string(&json, "Both positive body occurrences can have multiple matching facts for a shared key.");
+    (void)maelys_cli_json_string(&json, "Positive occurrences may have multiple matches. A compiled relation has a fixed fact count.");
     (void)maelys_cli_json_string(&json, "Input bindings apply per matching fact. Input size and uniqueness are unknown.");
     (void)maelys_cli_json_end_array(&json);
     (void)maelys_cli_json_key(&json, "limitations");
     (void)maelys_cli_json_begin_array(&json);
-    (void)maelys_cli_json_string(&json, "The pair bound uses the program fact limit for each occurrence. It is not a count of distinct derived facts.");
+    (void)maelys_cli_json_string(&json, "The pair bound multiplies the compiled fact count or program limit for each side. Distinct derived facts are counted separately by solve.");
     (void)maelys_cli_json_string(&json, "Join order, selectivity, filter effects, runtime allocation and work are not inferred.");
     (void)maelys_cli_json_string(&json, "Rules outside authorized query dependencies can still run during a full solve.");
     (void)maelys_cli_json_end_array(&json);
@@ -1012,10 +1068,10 @@ static int command_analyze(maelys_cli_context_t *context) {
         human_symbol(&human, info.policy_id, strlen(info.policy_id));
         human_append(&human, "\n");
         analyze_text_t report = {.context = context, .out = &human};
-        rc = datalog_cli_analyze(program, i, &json, analyze_risk_text, &report);
+        rc = datalog_cli_analyze(program, i, &json, analyze_join_text, &report);
         if (rc != MAELYS_DATALOG_STATUS_OK) goto failed;
         if (!report.count) human_append(&human, human_translation(context,
-            "  No potential quadratic join flagged.\n"));
+            "  No candidate join flagged.\n"));
         rc = maelys_datalog_session_free(state.session);
         if (rc != MAELYS_DATALOG_STATUS_OK) goto failed;
         state.session = NULL;
@@ -1024,7 +1080,7 @@ static int command_analyze(maelys_cli_context_t *context) {
     (void)maelys_cli_json_end_object(&json);
     if (!count) human_append(&human, human_translation(context, "No enabled policies.\n"));
     human_append(&human, human_translation(context,
-        "These findings describe rule structure. Data, join order and distinct result counts can change the outcome.\n"));
+        "Input size and uniqueness are unknown. Pair bounds describe possible combinations before filtering.\n"));
     if (human.failed) { rc = MAELYS_DATALOG_STATUS_INTERNAL; goto failed; }
     {
         int result = maelys_cli_succeed_writer(context, &json, human.data, MAELYS_CLI_EXIT_OK);
