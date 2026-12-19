@@ -998,6 +998,563 @@
           "effect": "read",
           "examples": [
             {
+              "summary": "Analyze a policy that builds a complete hierarchy.",
+              "words": [
+                "analyze",
+                "--domain",
+                "cli/tests/fixtures/cardinality.domain.json",
+                "cli/tests/fixtures/cardinality-full.dl",
+                "--format",
+                "json"
+              ]
+            },
+            {
+              "summary": "Analyze the enabled policies of a multi-domain manifest.",
+              "words": [
+                "analyze",
+                "--domain",
+                "cli/tests/fixtures/rbac.domain.json",
+                "--domain",
+                "cli/tests/fixtures/typed.domain.json",
+                "--manifest",
+                "cli/tests/fixtures/examples.manifest.json"
+              ]
+            }
+          ],
+          "exitCodes": {
+            "0": "command completed",
+            "1": "execution failed",
+            "2": "valid report with violations"
+          },
+          "external": false,
+          "hidden": false,
+          "id": "analyze",
+          "input": {
+            "constraints": [
+              {
+                "kind": "requires",
+                "options": [
+                  "--allow-test-only",
+                  "--manifest"
+                ]
+              },
+              {
+                "kind": "requires",
+                "options": [
+                  "--allow-undeclared-policy-atoms",
+                  "--manifest"
+                ]
+              }
+            ],
+            "operands": [
+              {
+                "name": "POLICY",
+                "required": false,
+                "summary": "Datalog source file; omit only with --manifest. Example paths are relative to the maelys-datalog-cli source checkout.",
+                "variadic": false
+              }
+            ],
+            "options": [
+              {
+                "argument": {
+                  "name": "FILE",
+                  "type": "path"
+                },
+                "conflictsWith": [],
+                "long": "--domain",
+                "repeatable": true,
+                "required": true,
+                "requires": [],
+                "summary": "JSON file declaring the domain, predicates and atoms."
+              },
+              {
+                "argument": {
+                  "name": "FILE",
+                  "type": "path"
+                },
+                "conflictsWith": [],
+                "long": "--manifest",
+                "repeatable": false,
+                "required": false,
+                "requires": [],
+                "summary": "Load a policy set instead of POLICY. Repeat --domain for each domain used by the manifest."
+              },
+              {
+                "argument": {
+                  "name": "ID",
+                  "type": "string"
+                },
+                "conflictsWith": [],
+                "long": "--policy-id",
+                "repeatable": false,
+                "required": false,
+                "requires": [],
+                "summary": "Identifier for the source policy (default: cli)."
+              },
+              {
+                "conflictsWith": [],
+                "long": "--allow-test-only",
+                "repeatable": false,
+                "required": false,
+                "requires": [
+                  "--manifest"
+                ],
+                "summary": "Allow manifest entries marked test-only."
+              },
+              {
+                "conflictsWith": [],
+                "long": "--allow-undeclared-policy-atoms",
+                "repeatable": false,
+                "required": false,
+                "requires": [
+                  "--manifest"
+                ],
+                "summary": "Allow manifest policies to use atoms absent from the domain declaration."
+              }
+            ],
+            "passthrough": false,
+            "synopsis": "analyze [POLICY] --domain FILE... [--manifest FILE] [--policy-id ID] [--allow-test-only] [--allow-undeclared-policy-atoms]"
+          },
+          "outputMode": "json-envelope",
+          "outputSchema": {
+            "$defs": {
+              "diagnostic": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "const": "CARDINALITY_RISK"
+                  },
+                  "conditionedBy": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "arity": {
+                          "maximum": 4,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "bodyIndex": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "leftRemaining": {
+                          "items": {
+                            "$ref": "#/$defs/variable"
+                          },
+                          "type": "array"
+                        },
+                        "predicate": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "rightRemaining": {
+                          "items": {
+                            "$ref": "#/$defs/variable"
+                          },
+                          "type": "array"
+                        },
+                        "variables": {
+                          "items": {
+                            "$ref": "#/$defs/variable"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "predicate",
+                        "arity",
+                        "bodyIndex",
+                        "variables",
+                        "leftRemaining",
+                        "rightRemaining"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "left": {
+                    "$ref": "#/$defs/occurrence"
+                  },
+                  "leftOnlyVariables": {
+                    "items": {
+                      "$ref": "#/$defs/variable"
+                    },
+                    "type": "array"
+                  },
+                  "queryReachable": {
+                    "type": "boolean"
+                  },
+                  "right": {
+                    "$ref": "#/$defs/occurrence"
+                  },
+                  "rightOnlyVariables": {
+                    "items": {
+                      "$ref": "#/$defs/variable"
+                    },
+                    "type": "array"
+                  },
+                  "ruleIndex": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "shape": {
+                    "enum": [
+                      "many-to-many",
+                      "cartesian"
+                    ]
+                  },
+                  "sharedVariables": {
+                    "items": {
+                      "$ref": "#/$defs/variable"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "code",
+                  "ruleIndex",
+                  "shape",
+                  "queryReachable",
+                  "left",
+                  "right",
+                  "sharedVariables",
+                  "leftOnlyVariables",
+                  "rightOnlyVariables",
+                  "conditionedBy"
+                ],
+                "type": "object"
+              },
+              "occurrence": {
+                "additionalProperties": false,
+                "properties": {
+                  "arity": {
+                    "maximum": 4,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "bodyIndex": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "predicate": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "predicate",
+                  "arity",
+                  "bodyIndex"
+                ],
+                "type": "object"
+              },
+              "policy": {
+                "additionalProperties": false,
+                "properties": {
+                  "diagnostics": {
+                    "items": {
+                      "$ref": "#/$defs/diagnostic"
+                    },
+                    "type": "array"
+                  },
+                  "domain": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "factsPerPredicateLimit": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "index": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "pairCombinationsUpperBound": {
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "policyId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "predicates": {
+                    "items": {
+                      "$ref": "#/$defs/predicate"
+                    },
+                    "type": "array"
+                  },
+                  "programFingerprint": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "rules": {
+                    "items": {
+                      "$ref": "#/$defs/rule"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "index",
+                  "policyId",
+                  "domain",
+                  "programFingerprint",
+                  "factsPerPredicateLimit",
+                  "pairCombinationsUpperBound",
+                  "predicates",
+                  "rules",
+                  "diagnostics"
+                ],
+                "type": "object"
+              },
+              "predicate": {
+                "additionalProperties": false,
+                "properties": {
+                  "arity": {
+                    "maximum": 4,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "authorizedQuery": {
+                    "type": "boolean"
+                  },
+                  "predicate": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "queryReachable": {
+                    "type": "boolean"
+                  },
+                  "role": {
+                    "enum": [
+                      "edb",
+                      "idb",
+                      "policy-fact"
+                    ]
+                  }
+                },
+                "required": [
+                  "predicate",
+                  "arity",
+                  "role",
+                  "authorizedQuery",
+                  "queryReachable"
+                ],
+                "type": "object"
+              },
+              "rule": {
+                "additionalProperties": false,
+                "properties": {
+                  "dependencies": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "arity": {
+                          "maximum": 4,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "bodyIndex": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "enum": [
+                            "positive",
+                            "negative",
+                            "count",
+                            "min",
+                            "max",
+                            "sum"
+                          ]
+                        },
+                        "predicate": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "predicate",
+                        "arity",
+                        "bodyIndex",
+                        "kind"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "head": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "arity": {
+                        "maximum": 4,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "predicate": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "predicate",
+                      "arity"
+                    ],
+                    "type": "object"
+                  },
+                  "inputBindings": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "arity": {
+                          "maximum": 4,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "bodyIndex": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "headVariables": {
+                          "items": {
+                            "$ref": "#/$defs/variable"
+                          },
+                          "type": "array"
+                        },
+                        "predicate": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "variables": {
+                          "items": {
+                            "$ref": "#/$defs/variable"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "predicate",
+                        "arity",
+                        "bodyIndex",
+                        "variables",
+                        "headVariables"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "location": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "column": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "line": {
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "line",
+                      "column"
+                    ],
+                    "type": "object"
+                  },
+                  "queryReachable": {
+                    "type": "boolean"
+                  },
+                  "ruleIndex": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "ruleIndex",
+                  "head",
+                  "queryReachable",
+                  "dependencies",
+                  "inputBindings"
+                ],
+                "type": "object"
+              },
+              "variable": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maximum": 31,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "name": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              }
+            },
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "properties": {
+              "analysisVersion": {
+                "const": 1
+              },
+              "assumptions": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "confidence": {
+                "const": "structural-heuristic"
+              },
+              "limitations": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "policies": {
+                "items": {
+                  "$ref": "#/$defs/policy"
+                },
+                "type": "array"
+              },
+              "policyFingerprint": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "analysisVersion",
+              "policyFingerprint",
+              "confidence",
+              "assumptions",
+              "limitations",
+              "policies"
+            ],
+            "type": "object"
+          },
+          "pattern": [
+            "analyze"
+          ],
+          "purpose": "Find potential quadratic joins and query dependencies in compiled policies without solving. Findings are advisory. JSON failures go to stderr. Add 2>&1 to collect either envelope.",
+          "usage": "analyze [POLICY] --domain FILE... [--manifest FILE] [--policy-id ID] [--allow-test-only] [--allow-undeclared-policy-atoms]"
+        },
+        {
+          "available": true,
+          "effect": "read",
+          "examples": [
+            {
               "summary": "List the RBAC policy authorized queries.",
               "words": [
                 "queries",
@@ -2641,12 +3198,16 @@
             "\nHint: ": "\nConseil : ",
             "\nRule ": "\nLa r\u00e8gle ",
             "\nThe explanation is incomplete: an exploration limit was reached.\n": "\nL\u2019explication est incompl\u00e8te : une limite d\u2019exploration a \u00e9t\u00e9 atteinte.\n",
+            "    A matching input fact can constrain both sides of this pair.\n": "    Un fait d\u2019entr\u00e9e correspondant peut contraindre les deux c\u00f4t\u00e9s de cette paire.\n",
+            "    Outside the dependencies of authorized queries.\n": "    Hors des d\u00e9pendances des requ\u00eates autoris\u00e9es.\n",
             "  %zu predicates, %zu policy facts, %zu rules\n  program limits: input=%zu, derived=%zu, per predicate=%zu\n  inspection capacity: symbols=%zu, text bytes=%zu\n  No facts are loaded or derived during inspection.\n": "  %zu pr\u00e9dicats, %zu faits de politique, %zu r\u00e8gles\n  limites du programme : entr\u00e9e=%zu, d\u00e9riv\u00e9s=%zu, par pr\u00e9dicat=%zu\n  capacit\u00e9s d\u2019inspection : symboles=%zu, octets de texte=%zu\n  L\u2019inspection ne charge ni ne d\u00e9duit de faits.\n",
             "  (no authorized queries)\n": "  (aucune requ\u00eate autoris\u00e9e)\n",
             "  (none)\n": "  (aucun fait)\n",
             "  Already satisfied: ": "  D\u00e9j\u00e0 satisfait : ",
             "  Diagnostic depth: ": "  Profondeur du diagnostic : ",
+            "  No potential quadratic join flagged.\n": "  Aucune jointure potentiellement quadratique signal\u00e9e.\n",
             "  With ": "  Avec ",
+            "  [CARDINALITY_RISK] Rule %zu (%s/%zu): %s/%zu and %s/%zu may produce many pairs.\n": "  [CARDINALITY_RISK] R\u00e8gle %zu (%s/%zu) : %s/%zu et %s/%zu peuvent former de nombreuses paires.\n",
             " (derived fact)": " (fait d\u00e9duit)",
             " (domain ": " (domaine ",
             " (input fact)": " (fait d\u2019entr\u00e9e)",
@@ -2666,6 +3227,8 @@
             "; expected ": ". Valeur attendue : ",
             "Allow manifest entries marked test-only.": "Autoriser les entr\u00e9es du manifeste marqu\u00e9es comme r\u00e9serv\u00e9es aux tests.",
             "Allow manifest policies to use atoms absent from the domain declaration.": "Autoriser les politiques du manifeste \u00e0 utiliser des atomes absents de la d\u00e9claration du domaine.",
+            "Analyze a policy that builds a complete hierarchy.": "Analyser une politique qui construit une hi\u00e9rarchie compl\u00e8te.",
+            "Analyze the enabled policies of a multi-domain manifest.": "Analyser les politiques activ\u00e9es d\u2019un manifeste \u00e0 plusieurs domaines.",
             "Authorized predicate name, optionally followed by /ARITY.": "Nom d\u2019un pr\u00e9dicat autoris\u00e9, \u00e9ventuellement suivi de /ARITY.",
             "Datalog source file. Example paths are relative to the maelys-datalog-cli source checkout.": "Fichier source Datalog. Les chemins des exemples sont relatifs \u00e0 la racine du d\u00e9p\u00f4t maelys-datalog-cli.",
             "Datalog source file; omit only with --manifest. Example paths are relative to the maelys-datalog-cli source checkout.": "Fichier source Datalog ; \u00e0 omettre uniquement avec --manifest. Les chemins des exemples sont relatifs \u00e0 la racine du d\u00e9p\u00f4t maelys-datalog-cli.",
@@ -2677,6 +3240,7 @@
             "Explain why can_deliver(\"Leela\") is derived.": "Expliquer pourquoi can_deliver(\"Leela\") est d\u00e9duit.",
             "Explain why can_deliver(\"Mallory\") is absent, as JSON with text and typed structure.": "Expliquer l\u2019absence de can_deliver(\"Mallory\") en JSON, avec le texte et la structure typ\u00e9e.",
             "Exploration counts: ": "Comptes de l\u2019exploration : ",
+            "Find potential quadratic joins and query dependencies in compiled policies without solving. Findings are advisory. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "Rep\u00e9rer les jointures potentiellement quadratiques et les d\u00e9pendances des requ\u00eates dans les politiques compil\u00e9es sans les \u00e9valuer. Les alertes sont informatives. Les erreurs JSON vont sur stderr. Ajouter 2>&1 pour r\u00e9cup\u00e9rer les deux enveloppes.",
             "Identifier for the source policy (default: cli).": "Identifiant de la politique source (par d\u00e9faut : cli).",
             "Inspect the RBAC compiled policy and its authorized queries.": "Inspecter la politique RBAC compil\u00e9e et ses requ\u00eates autoris\u00e9es.",
             "Inspect the enabled policies of a multi-domain manifest.": "Inspecter les politiques actives d\u2019un manifeste multi-domaines.",
@@ -2707,6 +3271,7 @@
             "Show source policy and execution fingerprints, or the manifest set and its compiled program fingerprints. JSON failures go to stderr. Add 2>&1 to collect either envelope.": "Afficher les empreintes de la politique source et de son ex\u00e9cution, ou celles de l\u2019ensemble du manifeste et de ses programmes compil\u00e9s. Les erreurs JSON sortent sur stderr. Ajouter 2>&1 pour recueillir l\u2019une ou l\u2019autre enveloppe.",
             "Show the RBAC policy and execution fingerprints.": "Afficher les empreintes de la politique RBAC et de son ex\u00e9cution.",
             "Show the set fingerprint and the two compiled program fingerprints.": "Afficher l\u2019empreinte de l\u2019ensemble et celles de ses deux programmes compil\u00e9s.",
+            "Static cardinality analysis. No facts loaded or solved.\n": "Analyse statique de cardinalit\u00e9. Aucun fait charg\u00e9 ni \u00e9valu\u00e9.\n",
             "The comparison fails: ": "La comparaison \u00e9choue : ",
             "The comparison holds: ": "La comparaison est satisfaite : ",
             "The count condition holds for ": "La condition de comptage est satisfaite pour ",
@@ -2725,6 +3290,7 @@
             "The policy identifier is part of its fingerprint (default: cli).": "L\u2019identifiant de politique entre dans son empreinte (par d\u00e9faut : cli).",
             "The sum condition holds for ": "La condition de somme est satisfaite pour ",
             "The sum differs from the requested value: ": "La somme diff\u00e8re de la valeur demand\u00e9e : ",
+            "These findings describe rule structure. Data, join order and distinct result counts can change the outcome.\n": "Ces constats d\u00e9crivent la structure des r\u00e8gles. Les donn\u00e9es, l\u2019ordre des jointures et le nombre de r\u00e9sultats distincts peuvent changer le r\u00e9sultat.\n",
             "This does not prove that the fact cannot be derived.\n": "Cela ne prouve pas que le fait ne peut pas \u00eatre d\u00e9duit.\n",
             "Unable to serialize diagnostic details.": "Impossible de s\u00e9rialiser les d\u00e9tails du diagnostic.",
             "Use --raw for the original document. --field document escapes newlines in text and is unavailable with --format json.": "Utiliser --raw pour le document original. --field document \u00e9chappe les sauts de ligne en texte et ne s\u2019utilise pas avec --format json.",

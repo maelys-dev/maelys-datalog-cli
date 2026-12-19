@@ -88,7 +88,7 @@ def help_catalog():
         [str(BINARY), "describe", "--format", "json"], text=True))["data"]
     overview = text("help")
     for command in catalog["commands"]:
-        if command["id"] not in {"check", "queries", "inspect", "fingerprint", "solve", "explain"}:
+        if command["id"] not in {"check", "queries", "inspect", "analyze", "fingerprint", "solve", "explain"}:
             continue
         # Match content, not alignment, wrapping, capitalization or line count.
         assert " ".join(command["pattern"]) in overview
@@ -123,7 +123,7 @@ def catalog_examples():
     catalog = json.loads(subprocess.check_output(
         [str(BINARY), "describe", "--format", "json"], text=True))["data"]
     for command in catalog["commands"]:
-        if command["id"] not in {"check", "queries", "inspect", "fingerprint", "solve", "explain"}:
+        if command["id"] not in {"check", "queries", "inspect", "analyze", "fingerprint", "solve", "explain"}:
             continue
         for example in command["examples"]:
             words = example["words"]
@@ -1026,6 +1026,142 @@ def explanation_omitted_variable_names():
         assert text("explain", *args, "--raw") == data["document"]
 
 
+def static_cardinality_analysis():
+    domain = FIXTURE / "cardinality.domain.json"
+
+    def example(form):
+        policy = FIXTURE / f"cardinality-{form}.dl"
+        args = ("--domain", domain, policy)
+        report = run("analyze", *args)
+        inspection = run("inspect", *args)
+        assert report["policyFingerprint"] == inspection["policyFingerprint"]
+        assert report["analysisVersion"] == 1
+        assert report["confidence"] == "structural-heuristic"
+        assert report["assumptions"] and report["limitations"]
+        entry, = report["policies"]
+        inspected, = inspection["policies"]
+        assert entry["programFingerprint"] == inspected["programFingerprint"]
+        limit = inspected["programLimits"]["factsPerPredicate"]
+        assert entry["factsPerPredicateLimit"] == limit
+        assert entry["pairCombinationsUpperBound"] == limit ** 2
+        assert inspected["inspectionCapacity"]["inputFacts"] == 0
+        assert [p["predicate"] for p in entry["predicates"] if p["authorizedQuery"]] == ["outranks"]
+        assert run("analyze", *args, "--lang", "fr") == report
+        return entry
+
+    def names(variables):
+        return {variable["name"] for variable in variables}
+
+    def pairs(entry, predicate):
+        return [d for d in entry["diagnostics"]
+                if d["left"]["predicate"] == d["right"]["predicate"] == predicate]
+
+    full = example("full")
+    risk, = pairs(full, "role")
+    rule = full["rules"][risk["ruleIndex"]]
+    assert risk["code"] == "CARDINALITY_RISK" and risk["shape"] == "many-to-many", risk
+    assert risk["queryReachable"] and rule["head"] == {"predicate": "hierarchy", "arity": 3}
+    assert rule["location"]["line"] == 1, rule
+    assert names(risk["sharedVariables"]) == {"G"}
+    assert names(risk["leftOnlyVariables"]) == {"U", "R1"}
+    assert names(risk["rightOnlyVariables"]) == {"D", "R2"}
+    assert risk["conditionedBy"] == []
+    hierarchy, = [p for p in full["predicates"] if p["predicate"] == "hierarchy"]
+    assert hierarchy["role"] == "idb" and hierarchy["queryReachable"]
+    assert not hierarchy["authorizedQuery"]
+
+    direct = example("direct")
+    risk, = pairs(direct, "role")
+    assert names(risk["sharedVariables"]) == {"G"}
+    condition, = risk["conditionedBy"]
+    assert condition["predicate"] == "request"
+    assert names(condition["variables"]) == {"G", "U", "D"}
+    assert names(condition["leftRemaining"]) == {"R1"}
+    assert names(condition["rightRemaining"]) == {"R2"}
+    request, = [binding for binding in direct["rules"][0]["inputBindings"]
+                if binding["predicate"] == "request"]
+    assert names(request["headVariables"]) == {"G", "U", "D"}
+    split = example("split")
+    assert not pairs(split, "role")
+    assert {p["predicate"] for p in split["predicates"]
+            if p["role"] == "idb" and p["queryReachable"]} == {
+                "outranks", "src_role", "src_rank", "dst_role", "dst_rank"}
+
+    args = ("--domain", domain, FIXTURE / "cardinality-full.dl")
+    assert "[CARDINALITY_RISK]" in text("analyze", *args)
+    assert "Analyse statique de cardinalité" in text("analyze", *args, "--lang", "fr")
+    run("analyze", *args, "--facts", "no-facts.dl", exit_code=1)
+
+    with tempfile.TemporaryDirectory() as temp:
+        # Suppress the only query via the manifest while leaving the rule and
+        # its cardinality risk visible in the full candidate program.
+        policy = temporary_file(temp, "policy.dl", (FIXTURE / "cardinality-full.dl").read_bytes())
+        manifest = json.loads((FIXTURE / "examples.manifest.json").read_text())
+        entry = manifest["policies"][0]
+        entry.update(domain="hier", file=policy.name, sha256=hashlib.sha256(policy.read_bytes()).hexdigest(),
+                     queries=[])
+        manifest["policies"] = [entry]
+        path = temporary_file(temp, "manifest.json", json.dumps(manifest))
+        args = ("--domain", domain, "--manifest", path)
+        entry["queries"] = [{"name": "outranks", "arity": 3}]
+        path.write_text(json.dumps(manifest))
+        assert [p["predicate"] for p in run("analyze", *args)["policies"][0]["predicates"]
+                if p["authorizedQuery"]] == ["outranks"]
+        entry["queries"][0]["arity"] = 2
+        path.write_text(json.dumps(manifest))
+        run("analyze", *args, exit_code=1)
+        entry["queries"] = []
+        path.write_text(json.dumps(manifest))
+        report = run("analyze", *args)
+        assert report["policyFingerprint"] == run("queries", *args)["policyFingerprint"]
+        entry_report, = report["policies"]
+        assert not any(p["queryReachable"] or p["authorizedQuery"] for p in entry_report["predicates"])
+        assert not any(rule["queryReachable"] for rule in entry_report["rules"])
+        risk, = pairs(entry_report, "role")
+        assert not risk["queryReachable"]
+        entry.pop("queries")
+        path.write_text(json.dumps(manifest))
+        assert run("analyze", *args) == report
+        entry.update(enabled=False, file="missing.dl")
+        path.write_text(json.dumps(manifest))
+        assert run("analyze", *args)["policies"] == []
+
+        declarations = json.loads(domain.read_text())
+        declarations["predicates"] += [
+            {"name": "seed", "arity": 2, "role": "edb"},
+            {"name": "blocked", "arity": 1, "role": "edb"},
+            {"name": "reach", "arity": 2, "role": "idb", "query": True},
+            {"name": "counts", "arity": 2, "role": "idb", "query": True},
+        ]
+        domain = temporary_file(temp, "deps.domain.json", json.dumps(declarations))
+        source = ("reach(X,Y) :- seed(X,Y), not(blocked(Y)).\n"
+                  "reach(X,Z) :- reach(X,Y), seed(Y,Z).\n"
+                  "reach(X,Y) :- seed(X,Y) or seed(Y,X).\n"
+                  "counts(X,N) :- blocked(X), count(Y, seed(X,Y), N).\n")
+        policy.write_text(source)
+        args = ("--domain", domain, policy)
+        report = run("analyze", *args)
+        rule_report = report["policies"][0]["rules"]
+        assert len([r for r in rule_report if r["head"]["predicate"] == "reach"]) == 4
+        edges = {(r["head"]["predicate"], d["kind"], d["predicate"])
+                 for r in rule_report for d in r["dependencies"]}
+        assert ("reach", "positive", "reach") in edges
+        assert ("reach", "negative", "blocked") in edges
+        assert ("counts", "count", "seed") in edges
+        assert all(rule["queryReachable"] for rule in rule_report)
+        policy.write_text("reach(X,Y) :- seed(X,Y), seed(X,Y).\n")
+        assert run("analyze", *args)["policies"][0]["diagnostics"] == []
+        policy.write_text("reach(X,Z) :- seed(X,_), seed(Z,_).\n")
+        risk, = run("analyze", *args)["policies"][0]["diagnostics"]
+        assert risk["shape"] == "cartesian" and not risk["sharedVariables"], risk
+        assert any("name" not in var for var in risk["leftOnlyVariables"]), risk
+        policy.write_text("reach(X,Y) :- seed(X,Z).\n")
+        error = run("analyze", *args, exit_code=1)
+        assert error["issues"][0]["code"] == "DATALOG_ENGINE", error
+        policy.unlink()
+        assert run("analyze", *args, exit_code=1)["code"] == "NOT_FOUND"
+
+
 def course_commands():
     rbac = FIXTURE / "rbac.domain.json"
     typed = FIXTURE / "typed.domain.json"
@@ -1086,6 +1222,7 @@ if __name__ == "__main__":
     comparison_variable_location()
     manifest_loading()
     per_predicate_capacity()
+    static_cardinality_analysis()
     explanation_omitted_variable_names()
     course_commands()
     basic()

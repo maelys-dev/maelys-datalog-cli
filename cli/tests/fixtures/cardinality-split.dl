@@ -1,0 +1,5 @@
+src_role(G,U,D,R) :- request(G,U,D), role(G,U,R).
+dst_role(G,U,D,S) :- request(G,U,D), role(G,D,S).
+src_rank(G,U,D,H) :- src_role(G,U,D,R), role_rank(R,H).
+dst_rank(G,U,D,L) :- dst_role(G,U,D,S), role_rank(S,L).
+outranks(G,U,D) :- src_rank(G,U,D,H), dst_rank(G,U,D,L), H > L.
