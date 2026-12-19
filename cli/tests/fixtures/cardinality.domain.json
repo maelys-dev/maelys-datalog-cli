@@ -1,0 +1,61 @@
+{
+  "format": "maelys-datalog-domain-v1",
+  "name": "hier",
+  "predicates": [
+    {
+      "name": "role",
+      "arity": 3,
+      "role": "edb",
+      "query": false
+    },
+    {
+      "name": "role_rank",
+      "arity": 2,
+      "role": "edb",
+      "query": false
+    },
+    {
+      "name": "request",
+      "arity": 3,
+      "role": "edb",
+      "query": false
+    },
+    {
+      "name": "outranks",
+      "arity": 3,
+      "role": "idb",
+      "query": true
+    },
+    {
+      "name": "src_role",
+      "arity": 4,
+      "role": "idb",
+      "query": false
+    },
+    {
+      "name": "src_rank",
+      "arity": 4,
+      "role": "idb",
+      "query": false
+    },
+    {
+      "name": "dst_role",
+      "arity": 4,
+      "role": "idb",
+      "query": false
+    },
+    {
+      "name": "dst_rank",
+      "arity": 4,
+      "role": "idb",
+      "query": false
+    },
+    {
+      "name": "hierarchy",
+      "arity": 3,
+      "role": "idb",
+      "query": false
+    }
+  ],
+  "atoms": []
+}

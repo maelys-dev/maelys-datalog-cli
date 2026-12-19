@@ -2,6 +2,15 @@
 #ifndef DATALOG_CLI_LANGUAGES_H
 #define DATALOG_CLI_LANGUAGES_H
 static const maelys_cli_translation_t french_texts[] = {
+    {"  [CARDINALITY_RISK] Rule %zu (%s/%zu): %s/%zu and %s/%zu may produce many pairs.\n", "  [CARDINALITY_RISK] Règle %zu (%s/%zu) : %s/%zu et %s/%zu peuvent former de nombreuses paires.\n"},
+    {"    A matching input fact can constrain both sides of this pair.\n", "    Un fait d’entrée correspondant peut contraindre les deux côtés de cette paire.\n"},
+    {"    Outside the dependencies of authorized queries.\n", "    Hors des dépendances des requêtes autorisées.\n"},
+    {"Static cardinality analysis. No facts loaded or solved.\n", "Analyse statique de cardinalité. Aucun fait chargé ni évalué.\n"},
+    {"  No potential quadratic join flagged.\n", "  Aucune jointure potentiellement quadratique signalée.\n"},
+    {"These findings describe rule structure. Data, join order and distinct result counts can change the outcome.\n", "Ces constats décrivent la structure des règles. Les données, l’ordre des jointures et le nombre de résultats distincts peuvent changer le résultat.\n"},
+    {"Find potential quadratic joins and query dependencies in compiled policies without solving. Findings are advisory. JSON failures go to stderr. Add 2>&1 to collect either envelope.", "Repérer les jointures potentiellement quadratiques et les dépendances des requêtes dans les politiques compilées sans les évaluer. Les alertes sont informatives. Les erreurs JSON vont sur stderr. Ajouter 2>&1 pour récupérer les deux enveloppes."},
+    {"Analyze a policy that builds a complete hierarchy.", "Analyser une politique qui construit une hiérarchie complète."},
+    {"Analyze the enabled policies of a multi-domain manifest.", "Analyser les politiques activées d’un manifeste à plusieurs domaines."},
     {"The count condition holds for ", "La condition de comptage est satisfaite pour "},
     {"The minimum condition holds for ", "La condition de minimum est satisfaite pour "},
     {"The maximum condition holds for ", "La condition de maximum est satisfaite pour "},
