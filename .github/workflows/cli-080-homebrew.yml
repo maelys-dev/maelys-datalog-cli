@@ -1,0 +1,78 @@
+name: Verify public Homebrew installation of CLI 0.8.0
+
+on:
+  push:
+    branches: [test/cli-080-homebrew]
+    paths: [.github/workflows/cli-080-homebrew.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Update Homebrew and verify a clean macOS arm64 runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          test "$(uname -m)" = arm64
+          brew update
+          brew --version
+          taps=$(brew tap)
+          formulae=$(brew list --formula -1)
+          if grep -Fxq 'maelys-dev/tap' <<< "$taps" ||
+            grep -Exq '(lib)?maelys-datalog' <<< "$formulae" ||
+            command -v maelys-datalog; then
+            echo 'The runner already has Maelys software or its tap.' >&2
+            exit 1
+          fi
+          echo 'Fresh macOS arm64 runner: no Maelys tap, CLI or SDK.'
+
+      - name: Install from the public tap and verify the bottle receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/cli-080-homebrew"
+          mkdir -p "$output"
+          exec > >(tee "$output/install.txt") 2>&1
+          printf '$ %s\n' 'brew install maelys-dev/tap/maelys-datalog'
+          if brew install maelys-dev/tap/maelys-datalog >"$output/direct-install.txt" 2>&1; then
+            cat "$output/direct-install.txt"
+          else
+            result=$?
+            cat "$output/direct-install.txt"
+            printf 'Direct install exit status: %s\n' "$result"
+            if ! grep -Fq 'from untrusted tap maelys-dev/tap' "$output/direct-install.txt"; then
+              exit "$result"
+            fi
+            printf '$ %s\n' 'brew trust maelys-dev/tap'
+            brew trust maelys-dev/tap
+            printf '$ %s\n' 'brew install maelys-dev/tap/maelys-datalog'
+            brew install maelys-dev/tap/maelys-datalog
+          fi
+          printf '$ %s\n' 'maelys-datalog version'
+          maelys-datalog version | tee "$output/version.txt"
+          test "$(cat "$output/version.txt")" = 'maelys-datalog 0.8.0'
+          brew info --json=v2 maelys-dev/tap/maelys-datalog >"$output/receipt.json"
+          python3 - "$output/receipt.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as receipt_file:
+              formula, = json.load(receipt_file)["formulae"]
+          receipt, = formula["installed"]
+          assert receipt["version"] == "0.8.0", receipt
+          assert receipt["poured_from_bottle"] is True, receipt
+          print("Homebrew receipt: version=0.8.0, poured_from_bottle=true")
+          PY
+
+      - name: Save the installation transcript and receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-080-homebrew
+          path: ${{ runner.temp }}/cli-080-homebrew/
+          retention-days: 3
